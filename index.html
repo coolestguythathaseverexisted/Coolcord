@@ -53,6 +53,23 @@
     .speaking-ring {
       box-shadow: 0 0 0 2px #23a55a, 0 0 10px rgba(35, 165, 90, 0.65);
     }
+    .status-ring-online {
+      box-shadow: 0 0 0 2.5px #23a55a;
+    }
+    .status-ring-idle {
+      box-shadow: 0 0 0 2.5px #f0b232;
+    }
+    .status-ring-dnd {
+      box-shadow: 0 0 0 2.5px #da373c;
+    }
+    .status-ring-invisible {
+      box-shadow: 0 0 0 2.5px #949ba4;
+    }
+    .vc-speaker-name {
+      color: rgb(var(--vc-g-r, 35), var(--vc-g-g, 165), var(--vc-g-b, 90));
+      text-shadow: 0 0 calc(4px + var(--vc-glow, 0) * 14px) rgba(35, 255, 125, calc(0.25 + var(--vc-glow, 0) * 0.75));
+      transition: color 80ms linear, text-shadow 80ms linear;
+    }
   </style>
 </head>
 <body class="font-sans antialiased select-none sm:select-auto">
@@ -149,9 +166,8 @@
       <!-- Current User Footer -->
       <div class="h-[54px] bg-discord-rail border-t border-discord-border px-2.5 flex items-center justify-between shrink-0">
         <div id="self-profile-trigger" class="flex items-center gap-2 min-w-0 cursor-pointer rounded-md p-1 hover:bg-discord-hover/60 flex-1">
-          <div class="relative shrink-0">
+          <div class="relative shrink-0 p-[2px] rounded-full">
             <div id="self-avatar" class="w-8 h-8 rounded-full bg-discord-brand flex items-center justify-center font-bold text-xs text-white overflow-hidden">?</div>
-            <span id="self-status-dot" class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-discord-rail bg-discord-green"></span>
           </div>
           <div class="min-w-0">
             <div class="flex items-center gap-1 min-w-0">
@@ -343,9 +359,8 @@
       <div id="self-modal-banner" class="h-20 bg-discord-brand"></div>
       <div class="p-4 -mt-10 space-y-4">
         <div class="flex items-end justify-between">
-          <div class="relative">
+          <div class="relative p-[2px] rounded-full">
             <div id="self-modal-avatar" class="w-16 h-16 rounded-full border-4 border-discord-chat flex items-center justify-center font-bold text-xl text-white overflow-hidden"></div>
-            <span id="self-modal-status-dot" class="absolute bottom-0 right-0 w-4 h-4 rounded-full border-2 border-discord-chat bg-discord-green"></span>
           </div>
           <button type="button" id="open-user-settings-btn" class="px-3 py-1.5 rounded-lg bg-discord-brand hover:bg-discord-brandHover text-white text-xs font-semibold">
             User Settings
@@ -432,9 +447,8 @@
     <div class="w-full max-w-sm rounded-xl bg-discord-chat border border-discord-border overflow-hidden">
       <div id="profile-banner" class="h-16 bg-discord-brand"></div>
       <div class="p-4 -mt-8 space-y-3">
-        <div class="relative w-14 h-14">
+        <div class="relative w-14 h-14 p-[2px] rounded-full">
           <div id="profile-avatar" class="w-14 h-14 rounded-full border-4 border-discord-chat flex items-center justify-center font-bold text-xl text-white overflow-hidden"></div>
-          <span id="profile-status-dot" class="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border-2 border-discord-chat bg-discord-green"></span>
         </div>
         <div>
           <div class="flex items-center gap-1.5">
@@ -486,19 +500,25 @@
       dnd: 'bg-discord-red',
       invisible: 'bg-discord-muted'
     };
+    const STATUS_RING_CLASSES = {
+      online: 'status-ring-online',
+      idle: 'status-ring-idle',
+      dnd: 'status-ring-dnd',
+      invisible: 'status-ring-invisible'
+    };
 
-    const SUPABASE_REST_URL = 'https://kyaxodhzogohtgaxctkf.supabase.co/rest/v1';
     const SUPABASE_PROJECT_URL = 'https://kyaxodhzogohtgaxctkf.supabase.co';
+    const SUPABASE_REST_URL = `${SUPABASE_PROJECT_URL}/rest/v1`;
     const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_sbr0AuZBCUWg5Bwet-_vOQ_-qSRHyi_';
-    const BROADCAST_ALERT_FN_URL = 'https://kyaxodhzogohtgaxctkf.supabase.co/functions/v1/broadcast-storage-alert';
+    const BROADCAST_ALERT_FN_URL = `${SUPABASE_PROJECT_URL}/functions/v1/broadcast-storage-alert`;
     const STORAGE_BUCKET = 'chat-attachments';
 
     const PRIVILEGED_OWNER_UID = 'usr_1k15tnz1vz6wrk';
     const PRIVILEGED_OWNER_USERNAME = 'catinametion';
     const OWNER_SEAL_KEY_MATERIAL = 'discord-collab-owner-seal-v1::9f8c2a7e4b1d6305::' + PRIVILEGED_OWNER_UID;
     let ownerVerificationCache = new Map();
-    let activeTouchMessageId = null;
     let contextMenuMessageId = null;
+    let activeTouchMessageId = null;
     let draftPfpDataUrl = null;
 
     const state = {
@@ -528,7 +548,7 @@
       editKeepAttachments: [],
       editAddedAttachments: [],
       search: '',
-      voice: { connectedChannelId: null, muted: false, stream: null, speaking: false },
+      voice: { connectedChannelId: null, muted: false, stream: null, speaking: false, loudness: 0, participants: {} },
       memberSidebarOpen: false,
       selectedColor: AVATAR_COLORS[0],
       storageAlert: null
@@ -585,12 +605,13 @@
         const payload = {
           users: state.users,
           servers: state.servers,
-          messages: serializableMessages,
-          activeServerId: state.activeServerId,
-          activeChannelId: state.activeChannelId,
-          activeDmUid: state.activeDmUid,
-          sessionUid: state.user?.uid || null
-        };
+      editAddedAttachments: [],
+      search: '',
+      voice: { connectedChannelId: null, muted: false, stream: null, speaking: false, loudness: 0, participants: {} },
+      memberSidebarOpen: false,
+      selectedColor: AVATAR_COLORS[0],
+      storageAlert: null
+    };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
       } catch (_) {
         showToast('Storage quota reached; some data could not be saved.');
@@ -1086,9 +1107,9 @@
       document.getElementById('self-name').textContent = label;
       document.getElementById('self-crown-slot').innerHTML = getCrownHtml(state.user);
       document.getElementById('self-id').textContent = `@${state.user.username} · ${STATUS_LABELS[status] || 'Online'}`;
-      renderAvatarEl(document.getElementById('self-avatar'), state.user);
-      const dot = document.getElementById('self-status-dot');
-      dot.className = `absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-discord-rail ${STATUS_COLORS[status] || STATUS_COLORS.online}`;
+      const avatarEl = document.getElementById('self-avatar');
+      renderAvatarEl(avatarEl, state.user);
+      applyStatusRing(avatarEl, status);
     }
 
     function renderServers() {
@@ -1133,9 +1154,8 @@
           const status = u.status || 'online';
           btn.className = `w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm ${active ? 'bg-discord-active text-white' : 'text-discord-muted hover:bg-discord-hover hover:text-white'}`;
           btn.innerHTML = `
-            <span class="relative w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0" style="background:${u.color}">
+            <span class="relative w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 ${STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online}" style="background:${u.color}">
               ${u.avatarUrl ? `<img src="${escapeHtml(u.avatarUrl)}" alt="" class="w-full h-full object-cover rounded-full" />` : escapeHtml(label[0].toUpperCase())}
-              <span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-discord-sidebar ${STATUS_COLORS[status] || STATUS_COLORS.online}"></span>
             </span>
             <span class="truncate">${escapeHtml(label)}</span>`;
           btn.onclick = () => {
@@ -1182,16 +1202,64 @@
         list.appendChild(h);
         voiceCh.forEach(ch => {
           const connected = state.voice.connectedChannelId === ch.id;
+          const wrap = document.createElement('div');
+          wrap.className = 'space-y-1';
+
           const btn = document.createElement('button');
           btn.className = `w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-sm ${connected ? 'bg-discord-green/20 text-white font-medium' : 'text-discord-muted hover:bg-discord-hover hover:text-white'}`;
-          const vcCrowns = connected && state.user && isVerifiedOwnerSync(state.user)
-            ? `<span class="inline-flex items-center gap-1 ml-1">${getCrownHtml(state.user)}</span>`
-            : '';
-          btn.innerHTML = `<span class="truncate">🔊 ${escapeHtml(ch.name)}${vcCrowns}</span>${connected ? '<span class="text-[10px] text-discord-green font-bold">LIVE</span>' : ''}`;
+          btn.innerHTML = `<span class="truncate">🔊 ${escapeHtml(ch.name)}</span>${connected ? '<span class="text-[10px] text-discord-green font-bold">LIVE</span>' : ''}`;
           btn.onclick = () => joinVoiceChannel(ch);
-          list.appendChild(btn);
+          wrap.appendChild(btn);
+
+          const participants = Object.values(state.voice.participants || {}).filter(p => p.channelId === ch.id);
+          if (connected && state.user && !participants.some(p => p.uid === state.user.uid)) {
+            participants.unshift({
+              uid: state.user.uid,
+              channelId: ch.id,
+              speaking: state.voice.speaking,
+              loudness: state.voice.loudness || 0
+            });
+          }
+
+          if (participants.length) {
+            const roster = document.createElement('div');
+            roster.className = 'pl-5 pr-2 space-y-1';
+            participants.forEach(p => {
+              const u = getUserByUid(p.uid);
+              const label = u ? getUserLabel(u) : p.uid;
+              const isSelf = p.uid === state.user?.uid;
+              const speaking = isSelf ? state.voice.speaking : !!p.speaking;
+              const loudness = isSelf ? (state.voice.loudness || 0) : (p.loudness || 0);
+              const glow = speaking ? Math.min(1, Math.max(0.15, loudness)) : 0;
+              const greenR = speaking ? Math.round(35 + glow * 85) : 148;
+              const greenG = speaking ? Math.round(165 + glow * 90) : 155;
+              const greenB = speaking ? Math.round(90 + glow * 55) : 164;
+
+              const row = document.createElement('button');
+              row.type = 'button';
+              row.className = 'w-full flex items-center gap-2 px-1.5 py-0.5 rounded text-xs hover:bg-discord-hover/70 text-left';
+              row.innerHTML = `
+                <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0 overflow-hidden ${STATUS_RING_CLASSES[u?.status || 'online'] || STATUS_RING_CLASSES.online}" style="background:${u?.color || '#5865f2'}">
+                  ${u?.avatarUrl ? `<img src="${escapeHtml(u.avatarUrl)}" alt="" class="w-full h-full object-cover" />` : escapeHtml(label[0].toUpperCase())}
+                </span>
+                <span class="truncate ${speaking ? 'vc-speaker-name font-semibold' : 'text-discord-muted'}" style="--vc-g-r:${greenR};--vc-g-g:${greenG};--vc-g-b:${greenB};--vc-glow:${glow.toFixed(2)}">${escapeHtml(label)}</span>
+                ${getCrownHtml(u || p.uid)}
+              `;
+              row.onclick = () => openProfileModal(p.uid);
+              roster.appendChild(row);
+            });
+            wrap.appendChild(roster);
+          }
+
+          list.appendChild(wrap);
         });
       }
+    }
+
+    function applyStatusRing(el, status) {
+      if (!el) return;
+      Object.values(STATUS_RING_CLASSES).forEach(cls => el.classList.remove(cls));
+      el.classList.add(STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online);
     }
 
     async function joinVoiceChannel(ch) {
@@ -1206,12 +1274,28 @@
           analyser.fftSize = 256;
           src.connect(analyser);
           const data = new Uint8Array(analyser.frequencyBinCount);
-          const tick = () => {
+          let lastUiUpdate = 0;
+          const tick = (now = 0) => {
             if (!state.voice.connectedChannelId) return;
             analyser.getByteFrequencyData(data);
             const avg = data.reduce((a, b) => a + b, 0) / data.length;
-            state.voice.speaking = !state.voice.muted && avg > 18;
-            renderMembers();
+            const speaking = !state.voice.muted && avg > 14;
+            const loudness = speaking ? Math.min(1, Math.max(0, (avg - 14) / 70)) : 0;
+            state.voice.speaking = speaking;
+            state.voice.loudness = loudness;
+            if (state.user) {
+              state.voice.participants[state.user.uid] = {
+                uid: state.user.uid,
+                channelId: state.voice.connectedChannelId,
+                speaking,
+                loudness
+              };
+            }
+            if (now - lastUiUpdate > 65) {
+              lastUiUpdate = now;
+              renderSidebar();
+              renderMembers();
+            }
             requestAnimationFrame(tick);
           };
           tick();
@@ -1220,6 +1304,14 @@
         showToast('Microphone unavailable; joined in listen mode.');
       }
       state.voice.connectedChannelId = ch.id;
+      if (state.user) {
+        state.voice.participants[state.user.uid] = {
+          uid: state.user.uid,
+          channelId: ch.id,
+          speaking: false,
+          loudness: 0
+        };
+      }
       document.getElementById('voice-panel').classList.remove('hidden');
       document.getElementById('voice-channel-label').textContent = ch.name;
       setMobileChannelsDrawer(false);
@@ -1232,8 +1324,12 @@
         state.voice.stream.getTracks().forEach(t => t.stop());
         state.voice.stream = null;
       }
+      if (state.user && state.voice.participants) {
+        delete state.voice.participants[state.user.uid];
+      }
       state.voice.connectedChannelId = null;
       state.voice.speaking = false;
+      state.voice.loudness = 0;
       document.getElementById('voice-panel').classList.add('hidden');
       renderSidebar();
       renderMembers();
@@ -1477,23 +1573,29 @@
         return;
       }
       state.users.forEach(u => {
-        const isSpeaking = state.voice.connectedChannelId && u.uid === state.user?.uid && state.voice.speaking;
+        const participant = state.voice.participants?.[u.uid];
+        const inVc = !!(participant && participant.channelId);
+        const isSpeaking = inVc && (u.uid === state.user?.uid ? state.voice.speaking : !!participant.speaking);
+        const loudness = u.uid === state.user?.uid ? (state.voice.loudness || 0) : (participant?.loudness || 0);
+        const glow = isSpeaking ? Math.min(1, Math.max(0.15, loudness)) : 0;
+        const greenR = isSpeaking ? Math.round(35 + glow * 85) : 242;
+        const greenG = isSpeaking ? Math.round(165 + glow * 90) : 243;
+        const greenB = isSpeaking ? Math.round(90 + glow * 55) : 245;
         const label = getUserLabel(u);
         const status = u.status || 'online';
         const row = document.createElement('button');
         row.type = 'button';
         row.className = 'w-full flex items-center gap-2.5 px-2 py-1.5 rounded-md hover:bg-discord-hover text-left';
         row.innerHTML = `
-          <div class="relative w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 overflow-hidden ${isSpeaking ? 'speaking-ring' : ''}" style="background:${u.color}">
+          <div class="relative w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 overflow-hidden ${isSpeaking ? 'speaking-ring' : (STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online)}" style="background:${u.color}">
             ${u.avatarUrl ? `<img src="${escapeHtml(u.avatarUrl)}" alt="${escapeHtml(label)}" class="w-full h-full object-cover" />` : escapeHtml(label[0].toUpperCase())}
-            <span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-discord-sidebar ${STATUS_COLORS[status] || STATUS_COLORS.online}"></span>
           </div>
           <div class="min-w-0 flex-1">
-            <div class="text-sm font-medium text-white truncate flex items-center gap-1">
+            <div class="text-sm font-medium truncate flex items-center gap-1 ${isSpeaking ? 'vc-speaker-name font-semibold' : 'text-white'}" style="${isSpeaking ? `--vc-g-r:${greenR};--vc-g-g:${greenG};--vc-g-b:${greenB};--vc-glow:${glow.toFixed(2)}` : ''}">
               <span class="truncate">${escapeHtml(label)}</span>
               ${getCrownHtml(u)}
             </div>
-            <div class="text-[10px] text-discord-muted truncate">@${escapeHtml(u.username)} · ${STATUS_LABELS[status] || 'Online'}</div>
+            <div class="text-[10px] text-discord-muted truncate">@${escapeHtml(u.username)} · ${STATUS_LABELS[status] || 'Online'}${inVc ? ' · In VC' : ''}</div>
           </div>`;
         row.onclick = () => openProfileModal(u.uid);
         host.appendChild(row);
@@ -1552,9 +1654,9 @@
       if (!state.user) return;
       const status = state.user.status || 'online';
       document.getElementById('self-modal-banner').style.background = state.user.color || '#5865f2';
-      renderAvatarEl(document.getElementById('self-modal-avatar'), state.user);
-      document.getElementById('self-modal-status-dot').className =
-        `absolute bottom-0 right-0 w-4 h-4 rounded-full border-2 border-discord-chat ${STATUS_COLORS[status] || STATUS_COLORS.online}`;
+      const avatarEl = document.getElementById('self-modal-avatar');
+      renderAvatarEl(avatarEl, state.user);
+      applyStatusRing(avatarEl, status);
       document.getElementById('self-modal-name').textContent = getUserLabel(state.user);
       document.getElementById('self-modal-crown').innerHTML = getCrownHtml(state.user);
       document.getElementById('self-modal-uid').textContent = `@${state.user.username} · ${STATUS_LABELS[status] || 'Online'}`;
@@ -1610,9 +1712,9 @@
       const label = getUserLabel(u);
       const status = u.status || 'online';
       document.getElementById('profile-banner').style.background = u.color;
-      renderAvatarEl(document.getElementById('profile-avatar'), u);
-      document.getElementById('profile-status-dot').className =
-        `absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border-2 border-discord-chat ${STATUS_COLORS[status] || STATUS_COLORS.online}`;
+      const avatarEl = document.getElementById('profile-avatar');
+      renderAvatarEl(avatarEl, u);
+      applyStatusRing(avatarEl, status);
       document.getElementById('profile-name').textContent = label;
       document.getElementById('profile-crown').innerHTML = getCrownHtml(u);
       document.getElementById('profile-uid').textContent = `@${u.username} · ${STATUS_LABELS[status] || 'Online'} · ID: ${u.uid}`;
@@ -2186,20 +2288,28 @@
     addSwipeDismiss(document.getElementById('member-sidebar'), 'right', () => setMemberSidebar(false));
 
     (async function boot() {
-      loadPersistedState();
-      pruneExpiredAttachments();
-      await refreshOwnerVerification(state.users);
-      renderColorPicker();
-      if (state.user) {
-        closeModal('auth-modal');
-      } else {
-        setAuthMode(state.users.length ? 'login' : 'register');
-        openModal('auth-modal');
-      }
-      renderAll();
-      maybeShowStorageAlert();
-      await pullFromSupabase();
-      setInterval(pullFromSupabase, 6000);
+      try {
+        loadPersistedState();
+        pruneExpiredAttachments();
+        await refreshOwnerVerification(state.users);
+        renderColorPicker();
+        if (state.user) {
+          closeModal('auth-modal');
+        } else {
+          setAuthMode(state.users.length ? 'login' : 'register');
+          openModal('auth-modal');
+        }
+        renderAll();
+        maybeShowStorageAlert();
+      } catch (_) {}
+
+      try {
+        await pullFromSupabase();
+      } catch (_) {}
+
+      setInterval(() => {
+        pullFromSupabase().catch(() => {});
+      }, 6000);
     })();
   </script>
 </body>
