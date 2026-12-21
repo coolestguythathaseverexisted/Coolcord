@@ -51,7 +51,7 @@
       animation: replyFlash 1.8s ease-out;
     }
     .speaking-ring {
-      box-shadow: 0 0 0 2px #23a55a, 0 0 12px rgba(35, 165, 90, 0.8);
+      box-shadow: 0 0 0 2px #23a55a, 0 0 10px rgba(35, 165, 90, 0.75);
     }
   </style>
 </head>
@@ -107,8 +107,9 @@
     <!-- Server Rail -->
     <nav id="server-rail" class="w-[72px] shrink-0 bg-discord-rail flex flex-col items-center py-3 gap-2 overflow-y-auto border-r border-discord-border">
       <button id="home-btn" title="Direct Messages & Friends"
-        class="w-12 h-12 rounded-2xl bg-discord-sidebar hover:bg-discord-brand text-white flex items-center justify-center font-bold text-sm transition-all shrink-0">
+        class="w-12 h-12 rounded-2xl bg-discord-sidebar hover:bg-discord-brand text-white flex items-center justify-center font-bold text-sm transition-all shrink-0 relative">
         DM
+        <span id="dm-requests-badge" class="hidden absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-discord-red text-white text-[10px] font-bold flex items-center justify-center">0</span>
       </button>
       <div class="w-8 h-[2px] bg-discord-border rounded-full my-0.5 shrink-0"></div>
       <div id="server-list" class="flex flex-col items-center gap-2 w-full"></div>
@@ -471,6 +472,8 @@
       authMode: 'register',
       user: null,
       users: [],
+      dmTab: 'friends',
+      voicePresence: [],
       servers: [
         {
           id: 'srv-1',
@@ -503,8 +506,14 @@
     };
 
     function sbHeaders(extra = {}) {
-      const headers = { apikey: SUPABASE_KEY, 'Content-Type': 'application/json', ...extra };
-      if (SUPABASE_KEY.startsWith('eyJ')) headers.Authorization = `Bearer ${SUPABASE_KEY}`;
+      const headers = {
+        apikey: SUPABASE_KEY,
+        'Content-Type': 'application/json',
+        ...extra
+      };
+      if (SUPABASE_KEY.startsWith('eyJ')) {
+        headers.Authorization = `Bearer ${SUPABASE_KEY}`;
+      }
       return headers;
     }
 
@@ -574,6 +583,55 @@
       await sbFetch(`messages?id=eq.${encodeURIComponent(msgId)}`, { method: 'DELETE' });
     }
 
+    async function syncFriendLinkToSupabase(row) {
+      if (!row || !row.id) return;
+      await sbFetch('friend_links?on_conflict=id', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({
+          id: row.id,
+          from_uid: row.fromUid,
+          to_uid: row.toUid,
+          status: row.status,
+          updated_at: new Date().toISOString()
+        })
+      });
+    }
+
+    async function deleteFriendLinkFromSupabase(id) {
+      await sbFetch(`friend_links?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
+    }
+
+    async function syncVoicePresenceToSupabase(channelId, speaking, muted) {
+      if (!state.user?.uid) return;
+      if (!channelId) {
+        await sbFetch(`voice_presence?uid=eq.${encodeURIComponent(state.user.uid)}`, { method: 'DELETE' });
+        return;
+      }
+      await sbFetch('voice_presence?on_conflict=uid', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({
+          uid: state.user.uid,
+          channel_id: channelId,
+          speaking: !!speaking,
+          muted: !!muted,
+          updated_at: new Date().toISOString()
+        })
+      });
+    }
+
+    function rebuildFriendsFromLinks() {
+      const map = {};
+      (state.friendRequests || []).forEach(r => {
+        if (r.status === 'accepted') {
+          map[r.fromUid] = Array.from(new Set([...(map[r.fromUid] || []), r.toUid]));
+          map[r.toUid] = Array.from(new Set([...(map[r.toUid] || []), r.fromUid]));
+        }
+      });
+      state.friends = map;
+    }
+
     async function pullFromSupabase() {
       const profiles = await sbFetch('profiles?select=*');
       if (Array.isArray(profiles) && profiles.length) {
@@ -625,6 +683,32 @@
           });
         });
         state.messages = Array.from(byId.values()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      }
+
+      const links = await sbFetch('friend_links?select=*');
+      if (Array.isArray(links)) {
+        const byId = new Map((state.friendRequests || []).map(r => [r.id, r]));
+        links.forEach(l => {
+          if (!l?.id) return;
+          byId.set(l.id, {
+            id: l.id,
+            fromUid: l.from_uid,
+            toUid: l.to_uid,
+            status: l.status || 'pending',
+            createdAt: l.updated_at ? new Date(l.updated_at).getTime() : Date.now()
+          });
+        });
+        state.friendRequests = Array.from(byId.values());
+        rebuildFriendsFromLinks();
+      }
+
+      const presence = await sbFetch('voice_presence?select=*');
+      if (Array.isArray(presence)) {
+        const cutoff = Date.now() - 25000;
+        state.voicePresence = presence.filter(p => {
+          const ts = p.updated_at ? new Date(p.updated_at).getTime() : 0;
+          return ts > cutoff;
+        });
       }
 
       const alerts = await sbFetch('system_alerts?select=*&order=sent_at.desc&limit=1');
@@ -749,7 +833,8 @@
       const seenKey = `discord_seen_alert_${state.user.uid}`;
       if (localStorage.getItem(seenKey) === state.storageAlert.id) return;
       const dt = new Date(state.storageAlert.sentAt || Date.now()).toLocaleString();
-      document.getElementById('storage-alert-meta').textContent = `Broadcast by ${state.storageAlert.by || 'Owner'} · ${dt}`;
+      document.getElementById('storage-alert-meta').textContent =
+        `Broadcast by ${state.storageAlert.by || 'Owner'} · ${dt}`;
       openModal('storage-alert-modal');
     }
 
@@ -799,7 +884,11 @@
         ? new Uint8Array(saltHex.match(/.{1,2}/g).map(h => parseInt(h, 16)))
         : crypto.getRandomValues(new Uint8Array(16));
       const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
-      const derivedBits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: saltBytes, iterations, hash: 'SHA-256' }, keyMaterial, 256);
+      const derivedBits = await crypto.subtle.deriveBits(
+        { name: 'PBKDF2', salt: saltBytes, iterations, hash: 'SHA-256' },
+        keyMaterial,
+        256
+      );
       return { salt: saltHex || bytesToHex(saltBytes), hash: bytesToHex(derivedBits), iterations };
     }
 
@@ -846,8 +935,12 @@
       document.getElementById('display-name-field').classList.toggle('hidden', !isReg);
       document.getElementById('color-picker-field').classList.toggle('hidden', !isReg);
       document.getElementById('auth-submit-btn').textContent = isReg ? 'Create Account' : 'Log In';
-      document.getElementById('tab-register').className = isReg ? 'py-1.5 rounded-md bg-discord-brand text-white' : 'py-1.5 rounded-md text-discord-muted hover:text-white';
-      document.getElementById('tab-login').className = !isReg ? 'py-1.5 rounded-md bg-discord-brand text-white' : 'py-1.5 rounded-md text-discord-muted hover:text-white';
+      document.getElementById('tab-register').className = isReg
+        ? 'py-1.5 rounded-md bg-discord-brand text-white'
+        : 'py-1.5 rounded-md text-discord-muted hover:text-white';
+      document.getElementById('tab-login').className = !isReg
+        ? 'py-1.5 rounded-md bg-discord-brand text-white'
+        : 'py-1.5 rounded-md text-discord-muted hover:text-white';
       document.getElementById('auth-error').classList.add('hidden');
     }
 
@@ -886,8 +979,10 @@
       menu.querySelector('[data-ctx="edit"]').classList.toggle('hidden', !isOwn);
       menu.querySelector('[data-ctx="delete"]').classList.toggle('hidden', !canDelete);
       menu.classList.remove('hidden');
-      menu.style.left = Math.max(8, Math.min(x, window.innerWidth - 165)) + 'px';
-      menu.style.top = Math.max(8, Math.min(y, window.innerHeight - 150)) + 'px';
+      const maxX = window.innerWidth - 165;
+      const maxY = window.innerHeight - 150;
+      menu.style.left = Math.max(8, Math.min(x, maxX)) + 'px';
+      menu.style.top = Math.max(8, Math.min(y, maxY)) + 'px';
     }
 
     function setMobileChannelsDrawer(open) {
@@ -987,37 +1082,89 @@
       const gear = document.getElementById('sidebar-gear');
       list.innerHTML = '';
 
+      const incoming = (state.friendRequests || []).filter(r => r.toUid === state.user?.uid && r.status === 'pending');
+      const badge = document.getElementById('dm-requests-badge');
+      if (badge) {
+        badge.textContent = String(incoming.length);
+        badge.classList.toggle('hidden', incoming.length === 0);
+      }
+
       const srv = getActiveServer();
       if (!srv) {
         title.textContent = 'Direct Messages';
         gear.classList.add('hidden');
 
-        const addBox = document.createElement('form');
-        addBox.className = 'px-1 space-y-1.5 pb-2 border-b border-discord-border';
-        addBox.innerHTML = `
-          <div class="text-[10px] font-bold uppercase tracking-wider text-discord-muted px-1">Add Friend</div>
-          <div class="flex gap-1">
-            <input id="add-friend-input" type="text" placeholder="@username" class="flex-1 min-w-0 rounded bg-discord-rail border border-discord-border px-2 py-1 text-xs text-white placeholder-discord-muted focus:outline-none focus:border-discord-brand" />
-            <button type="submit" class="px-2 py-1 rounded bg-discord-green hover:bg-emerald-500 text-white text-[11px] font-semibold">Add</button>
-          </div>`;
-        addBox.onsubmit = e => {
-          e.preventDefault();
-          const raw = addBox.querySelector('#add-friend-input').value.trim().replace(/^@/, '').toLowerCase();
-          if (!raw || !state.user) return;
-          const target = state.users.find(u => u.usernameLower === raw);
-          if (!target) return showToast(`User @${raw} not found.`);
-          if (target.uid === state.user.uid) return showToast('You cannot add yourself.');
-          sendFriendRequest(target.uid);
-          addBox.querySelector('#add-friend-input').value = '';
-        };
-        list.appendChild(addBox);
+        // Dedicated Friends / Requests / Add tabs
+        const tabs = document.createElement('div');
+        tabs.className = 'grid grid-cols-3 gap-1 p-1 rounded-lg bg-discord-rail border border-discord-border text-[11px] font-semibold';
+        tabs.innerHTML = `
+          <button type="button" data-dm-tab="friends" class="py-1 rounded ${state.dmTab === 'friends' ? 'bg-discord-brand text-white' : 'text-discord-muted hover:text-white'}">Friends</button>
+          <button type="button" data-dm-tab="requests" class="py-1 rounded relative ${state.dmTab === 'requests' ? 'bg-discord-brand text-white' : 'text-discord-muted hover:text-white'}">Requests${incoming.length ? ` (${incoming.length})` : ''}</button>
+          <button type="button" data-dm-tab="add" class="py-1 rounded ${state.dmTab === 'add' ? 'bg-discord-brand text-white' : 'text-discord-muted hover:text-white'}">Add</button>`;
+        tabs.querySelectorAll('[data-dm-tab]').forEach(btn => {
+          btn.onclick = () => {
+            state.dmTab = btn.dataset.dmTab;
+            renderSidebar();
+          };
+        });
+        list.appendChild(tabs);
 
-        const incoming = (state.friendRequests || []).filter(r => r.toUid === state.user?.uid && r.status === 'pending');
-        if (incoming.length) {
-          const reqHeader = document.createElement('div');
-          reqHeader.className = 'px-2 pt-1 text-[11px] font-bold uppercase tracking-wider text-amber-300';
-          reqHeader.textContent = `Requests (${incoming.length})`;
-          list.appendChild(reqHeader);
+        if (state.dmTab === 'add') {
+          const addBox = document.createElement('form');
+          addBox.className = 'px-1 space-y-2 pt-1';
+          addBox.innerHTML = `
+            <div class="text-[10px] font-bold uppercase tracking-wider text-discord-muted px-1">Send Friend Request</div>
+            <div class="flex gap-1">
+              <input id="add-friend-input" type="text" placeholder="@username" class="flex-1 min-w-0 rounded bg-discord-rail border border-discord-border px-2 py-1.5 text-xs text-white placeholder-discord-muted focus:outline-none focus:border-discord-brand" />
+              <button type="submit" class="px-2.5 py-1.5 rounded bg-discord-green hover:bg-emerald-500 text-white text-xs font-semibold">Add</button>
+            </div>`;
+          addBox.onsubmit = e => {
+            e.preventDefault();
+            const raw = addBox.querySelector('#add-friend-input').value.trim().replace(/^@/, '').toLowerCase();
+            if (!raw || !state.user) return;
+            const target = state.users.find(u => u.usernameLower === raw);
+            if (!target) return showToast(`User @${raw} not found.`);
+            if (target.uid === state.user.uid) return showToast('You cannot add yourself.');
+            sendFriendRequest(target.uid);
+            addBox.querySelector('#add-friend-input').value = '';
+          };
+          list.appendChild(addBox);
+
+          const label = document.createElement('div');
+          label.className = 'px-2 pt-2 text-[11px] font-bold uppercase tracking-wider text-discord-muted';
+          label.textContent = 'All Users';
+          list.appendChild(label);
+
+          state.users.filter(u => u.uid !== state.user?.uid).forEach(u => {
+            const labelText = getUserLabel(u);
+            const isFriend = (state.friends[state.user?.uid] || []).includes(u.uid);
+            const pendingOut = (state.friendRequests || []).some(r => r.fromUid === state.user?.uid && r.toUid === u.uid && r.status === 'pending');
+            const row = document.createElement('div');
+            row.className = 'flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-md hover:bg-discord-hover text-xs';
+            row.innerHTML = `
+              <span class="truncate text-white font-medium">${escapeHtml(labelText)} <span class="text-discord-muted">@${escapeHtml(u.username)}</span></span>
+              <button type="button" ${isFriend || pendingOut ? 'disabled' : ''} class="px-2 py-0.5 rounded text-[10px] font-semibold shrink-0 ${isFriend ? 'bg-discord-sidebar text-discord-muted' : pendingOut ? 'bg-amber-400/20 text-amber-200' : 'bg-discord-green text-white'}">${isFriend ? 'Friends' : pendingOut ? 'Sent' : 'Add'}</button>`;
+            const btn = row.querySelector('button');
+            if (!isFriend && !pendingOut) btn.onclick = () => { sendFriendRequest(u.uid); renderSidebar(); };
+            list.appendChild(row);
+          });
+          return;
+        }
+
+        if (state.dmTab === 'requests') {
+          const outgoing = (state.friendRequests || []).filter(r => r.fromUid === state.user?.uid && r.status === 'pending');
+
+          const incHdr = document.createElement('div');
+          incHdr.className = 'px-2 pt-1 text-[11px] font-bold uppercase tracking-wider text-amber-300';
+          incHdr.textContent = `Incoming Requests (${incoming.length})`;
+          list.appendChild(incHdr);
+
+          if (!incoming.length) {
+            const empty = document.createElement('div');
+            empty.className = 'px-2 py-2 text-xs text-discord-muted';
+            empty.textContent = 'No pending incoming requests.';
+            list.appendChild(empty);
+          }
 
           incoming.forEach(r => {
             const fromUser = getUserByUid(r.fromUid);
@@ -1028,12 +1175,27 @@
               <span class="truncate text-white font-medium">${escapeHtml(fromLabel)}</span>
               <div class="flex gap-1 shrink-0">
                 <button type="button" data-accept-req="${escapeHtml(r.id)}" class="px-1.5 py-0.5 rounded bg-discord-green text-white text-[10px] font-semibold">Accept</button>
-                <button type="button" data-decline-req="${escapeHtml(r.id)}" class="px-1.5 py-0.5 rounded bg-discord-red/25 text-red-300 text-[10px] font-semibold">✕</button>
+                <button type="button" data-decline-req="${escapeHtml(r.id)}" class="px-1.5 py-0.5 rounded bg-discord-red/25 text-red-300 text-[10px] font-semibold">Decline</button>
               </div>`;
             row.querySelector('[data-accept-req]').onclick = () => acceptFriendRequest(r.id);
             row.querySelector('[data-decline-req]').onclick = () => declineFriendRequest(r.id);
             list.appendChild(row);
           });
+
+          const outHdr = document.createElement('div');
+          outHdr.className = 'px-2 pt-2 text-[11px] font-bold uppercase tracking-wider text-discord-muted';
+          outHdr.textContent = `Outgoing Requests (${outgoing.length})`;
+          list.appendChild(outHdr);
+
+          outgoing.forEach(r => {
+            const toUser = getUserByUid(r.toUid);
+            const toLabel = toUser ? getUserLabel(toUser) : r.toUid;
+            const row = document.createElement('div');
+            row.className = 'flex items-center justify-between gap-1 px-2 py-1.5 rounded bg-discord-rail/60 border border-discord-border text-xs';
+            row.innerHTML = `<span class="truncate text-discord-muted">${escapeHtml(toLabel)}</span><span class="text-[10px] text-amber-300">Pending</span>`;
+            list.appendChild(row);
+          });
+          return;
         }
 
         const myFriends = state.user ? (state.friends[state.user.uid] || []) : [];
@@ -1069,7 +1231,7 @@
 
         const label = document.createElement('div');
         label.className = 'px-2 pt-2 text-[11px] font-bold uppercase tracking-wider text-discord-muted';
-        label.textContent = 'All Users';
+        label.textContent = 'Direct Messages';
         list.appendChild(label);
 
         state.users.filter(u => u.uid !== state.user?.uid).forEach(u => {
@@ -1127,10 +1289,11 @@
         list.appendChild(h);
         voiceCh.forEach(ch => {
           const connected = state.voice.connectedChannelId === ch.id;
+          const participants = (state.voicePresence || []).filter(p => p.channel_id === ch.id && p.uid !== state.user?.uid);
           const wrap = document.createElement('div');
           const btn = document.createElement('button');
           btn.className = `w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-sm ${connected ? 'bg-discord-green/20 text-white font-medium' : 'text-discord-muted hover:bg-discord-hover hover:text-white'}`;
-          btn.innerHTML = `<span class="truncate">🔊 ${escapeHtml(ch.name)}</span>${connected ? '<span class="text-[10px] text-discord-green font-bold">LIVE</span>' : ''}`;
+          btn.innerHTML = `<span class="truncate">🔊 ${escapeHtml(ch.name)}</span>${connected || participants.length ? '<span class="text-[10px] text-discord-green font-bold">LIVE</span>' : ''}`;
           btn.onclick = () => joinVoiceChannel(ch);
           wrap.appendChild(btn);
 
@@ -1151,6 +1314,23 @@
               ${getCrownHtml(state.user)}`;
             wrap.appendChild(vcRow);
           }
+
+          participants.forEach(p => {
+            const u = getUserByUid(p.uid);
+            if (!u) return;
+            const label = getUserLabel(u);
+            const status = u.status || 'online';
+            const vcRow = document.createElement('div');
+            vcRow.className = 'flex items-center gap-2 pl-7 pr-2 py-1 text-xs';
+            const nameStyle = p.speaking ? 'color: #4ade80; text-shadow: 0 0 8px rgba(35,165,90,0.7);' : '';
+            vcRow.innerHTML = `
+              <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0 overflow-hidden ${p.speaking ? 'speaking-ring' : (STATUS_RING_CLASSES[status] || '')}" style="background:${u.color}">
+                ${u.avatarUrl ? `<img src="${escapeHtml(u.avatarUrl)}" alt="" class="w-full h-full object-cover" />` : escapeHtml(label[0].toUpperCase())}
+              </span>
+              <span class="truncate font-medium" style="${nameStyle}">${escapeHtml(label)}</span>
+              ${p.muted ? '<span class="text-[10px] text-red-400">muted</span>' : ''}`;
+            wrap.appendChild(vcRow);
+          });
 
           list.appendChild(wrap);
         });
@@ -1189,6 +1369,7 @@
       document.getElementById('voice-panel').classList.remove('hidden');
       document.getElementById('voice-channel-label').textContent = ch.name;
       setMobileChannelsDrawer(false);
+      await syncVoicePresenceToSupabase(ch.id, state.voice.speaking, state.voice.muted);
       renderSidebar();
       renderMembers();
     }
@@ -1206,6 +1387,7 @@
       state.voice.speaking = false;
       state.voice.loudness = 0;
       document.getElementById('voice-panel').classList.add('hidden');
+      syncVoicePresenceToSupabase(null, false, false);
       renderSidebar();
       renderMembers();
     }
@@ -1401,7 +1583,9 @@
         const avContent = u.avatarUrl
           ? `<img src="${escapeHtml(u.avatarUrl)}" alt="" class="w-full h-full object-cover" />`
           : escapeHtml(label[0].toUpperCase());
-        const nameStyle = lvl > 0 ? `color: rgb(${Math.round(52 + lvl * 80)}, ${Math.round(211 + lvl * 44)}, ${Math.round(153 + lvl * 50)});` : '';
+        const nameStyle = lvl > 0
+          ? `color: rgb(${Math.round(52 + lvl * 80)}, ${Math.round(211 + lvl * 44)}, ${Math.round(153 + lvl * 50)});`
+          : '';
         row.innerHTML = `
           <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 overflow-hidden ${lvl > 0 ? 'speaking-ring' : (STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online)}" style="background:${u.color}">${avContent}</div>
           <div class="min-w-0 flex-1">
@@ -1464,7 +1648,7 @@
       });
     }
 
-    function sendFriendRequest(toUid) {
+    async function sendFriendRequest(toUid) {
       if (!state.user || !toUid || toUid === state.user.uid) return;
       state.friends[state.user.uid] = state.friends[state.user.uid] || [];
       if (state.friends[state.user.uid].includes(toUid)) return showToast('Already friends.');
@@ -1472,32 +1656,36 @@
         r => r.status === 'pending' && ((r.fromUid === state.user.uid && r.toUid === toUid) || (r.fromUid === toUid && r.toUid === state.user.uid))
       );
       if (exists) return showToast('Friend request already pending.');
-      state.friendRequests.push({
+      const req = {
         id: 'fr-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
         fromUid: state.user.uid,
         toUid,
         status: 'pending',
         createdAt: Date.now()
-      });
+      };
+      state.friendRequests.push(req);
       savePersistedState();
+      await syncFriendLinkToSupabase(req);
       renderSidebar();
       showToast('Friend request sent.');
     }
 
-    function acceptFriendRequest(reqId) {
+    async function acceptFriendRequest(reqId) {
       const req = (state.friendRequests || []).find(r => r.id === reqId);
       if (!req || !state.user) return;
       req.status = 'accepted';
-      state.friends[req.fromUid] = Array.from(new Set([...(state.friends[req.fromUid] || []), req.toUid]));
-      state.friends[req.toUid] = Array.from(new Set([...(state.friends[req.toUid] || []), req.fromUid]));
+      rebuildFriendsFromLinks();
       savePersistedState();
+      await syncFriendLinkToSupabase(req);
       renderSidebar();
       showToast('Friend request accepted.');
     }
 
-    function declineFriendRequest(reqId) {
+    async function declineFriendRequest(reqId) {
       state.friendRequests = (state.friendRequests || []).filter(r => r.id !== reqId);
+      rebuildFriendsFromLinks();
       savePersistedState();
+      await deleteFriendLinkFromSupabase(reqId);
       renderSidebar();
       showToast('Friend request declined.');
     }
@@ -2035,10 +2223,13 @@
       await syncMessageToSupabase(msg);
     };
 
-    document.getElementById('mute-btn').onclick = () => {
+    document.getElementById('mute-btn').onclick = async () => {
       state.voice.muted = !state.voice.muted;
       if (state.voice.stream) state.voice.stream.getAudioTracks().forEach(t => (t.enabled = !state.voice.muted));
       document.getElementById('mute-btn').classList.toggle('bg-discord-red', state.voice.muted);
+      if (state.voice.connectedChannelId) {
+        await syncVoicePresenceToSupabase(state.voice.connectedChannelId, state.voice.speaking, state.voice.muted);
+      }
       showToast(state.voice.muted ? 'Microphone muted' : 'Microphone unmuted');
     };
     document.getElementById('disconnect-voice-btn').onclick = leaveVoiceChannel;
@@ -2098,9 +2289,13 @@
 
       setInterval(async () => {
         try {
+          if (state.voice.connectedChannelId) {
+            await syncVoicePresenceToSupabase(state.voice.connectedChannelId, state.voice.speaking, state.voice.muted);
+          }
           await pullFromSupabase();
           renderMembers();
           renderMessages();
+          renderSidebar();
           maybeShowStorageAlert();
         } catch (_) {}
       }, 6000);
