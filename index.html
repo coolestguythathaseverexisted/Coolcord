@@ -51,7 +51,7 @@
       animation: replyFlash 1.8s ease-out;
     }
     .speaking-ring {
-      box-shadow: 0 0 0 2px #23a55a, 0 0 10px rgba(35, 165, 90, 0.75);
+      box-shadow: 0 0 0 2px #23a55a, 0 0 12px rgba(35, 165, 90, 0.8);
     }
   </style>
 </head>
@@ -282,7 +282,7 @@
     </div>
   </div>
 
-  <!-- User Settings Modal (Edit Display Name & PFP max 3MB / 512x512) -->
+  <!-- User Settings Modal -->
   <div id="user-settings-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4">
     <div class="w-full max-w-md rounded-xl bg-discord-chat border border-discord-border p-5 space-y-4">
       <div class="flex items-center justify-between">
@@ -444,7 +444,6 @@
     const SUPABASE_URL = 'https://kyaxodhzogohtgaxctkf.supabase.co';
     const SUPABASE_KEY = 'sb_publishable_sbr0AuZBCUWg5Bwet-_vOQ_-qSRHyi_';
     const BROADCAST_ALERT_URL = 'https://kyaxodhzogohtgaxctkf.supabase.co/functions/v1/broadcast-storage-alert';
-    const ATTACHMENTS_BUCKET = 'chat-attachments';
 
     const DEFAULT_MAX_FILE_BYTES = 34 * 1024 * 1024;
     const MEDIA_LAB_MAX_FILE_BYTES = 24 * 1024 * 1024;
@@ -504,17 +503,11 @@
     };
 
     function sbHeaders(extra = {}) {
-      const headers = {
-        apikey: SUPABASE_KEY,
-        'Content-Type': 'application/json',
-        ...extra
-      };
-      // Only send Authorization: Bearer for legacy JWT anon keys (eyJ...), not sb_publishable_ keys
-      if (SUPABASE_KEY.startsWith('eyJ')) {
-        headers.Authorization = `Bearer ${SUPABASE_KEY}`;
-      }
+      const headers = { apikey: SUPABASE_KEY, 'Content-Type': 'application/json', ...extra };
+      if (SUPABASE_KEY.startsWith('eyJ')) headers.Authorization = `Bearer ${SUPABASE_KEY}`;
       return headers;
     }
+
     async function sbFetch(path, options = {}) {
       try {
         const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
@@ -537,7 +530,6 @@
         body: JSON.stringify({
           uid: u.uid,
           display_name: u.displayName || u.username,
-          username: u.username,
           username_lower: u.usernameLower,
           color: u.color || '#5865f2',
           roles: u.roles || ['Member'],
@@ -588,12 +580,13 @@
         const byUid = new Map(state.users.map(u => [u.uid, u]));
         profiles.forEach(p => {
           const existing = byUid.get(p.uid) || {};
+          const uname = (p.username_lower || p.username || existing.usernameLower || p.uid).toLowerCase();
           byUid.set(p.uid, {
             ...existing,
             uid: p.uid,
-            displayName: p.display_name || p.username || existing.displayName || 'User',
-            username: p.username || existing.username || p.uid,
-            usernameLower: (p.username_lower || p.username || existing.usernameLower || '').toLowerCase(),
+            displayName: p.display_name || uname || existing.displayName || 'User',
+            username: uname,
+            usernameLower: uname,
             color: p.color || existing.color || '#5865f2',
             roles: Array.isArray(p.roles) ? p.roles : (existing.roles || ['Member']),
             passwordSalt: p.password_salt || existing.passwordSalt || '',
@@ -756,8 +749,7 @@
       const seenKey = `discord_seen_alert_${state.user.uid}`;
       if (localStorage.getItem(seenKey) === state.storageAlert.id) return;
       const dt = new Date(state.storageAlert.sentAt || Date.now()).toLocaleString();
-      document.getElementById('storage-alert-meta').textContent =
-        `Broadcast by ${state.storageAlert.by || 'Owner'} · ${dt}`;
+      document.getElementById('storage-alert-meta').textContent = `Broadcast by ${state.storageAlert.by || 'Owner'} · ${dt}`;
       openModal('storage-alert-modal');
     }
 
@@ -807,11 +799,7 @@
         ? new Uint8Array(saltHex.match(/.{1,2}/g).map(h => parseInt(h, 16)))
         : crypto.getRandomValues(new Uint8Array(16));
       const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
-      const derivedBits = await crypto.subtle.deriveBits(
-        { name: 'PBKDF2', salt: saltBytes, iterations, hash: 'SHA-256' },
-        keyMaterial,
-        256
-      );
+      const derivedBits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: saltBytes, iterations, hash: 'SHA-256' }, keyMaterial, 256);
       return { salt: saltHex || bytesToHex(saltBytes), hash: bytesToHex(derivedBits), iterations };
     }
 
@@ -858,12 +846,8 @@
       document.getElementById('display-name-field').classList.toggle('hidden', !isReg);
       document.getElementById('color-picker-field').classList.toggle('hidden', !isReg);
       document.getElementById('auth-submit-btn').textContent = isReg ? 'Create Account' : 'Log In';
-      document.getElementById('tab-register').className = isReg
-        ? 'py-1.5 rounded-md bg-discord-brand text-white'
-        : 'py-1.5 rounded-md text-discord-muted hover:text-white';
-      document.getElementById('tab-login').className = !isReg
-        ? 'py-1.5 rounded-md bg-discord-brand text-white'
-        : 'py-1.5 rounded-md text-discord-muted hover:text-white';
+      document.getElementById('tab-register').className = isReg ? 'py-1.5 rounded-md bg-discord-brand text-white' : 'py-1.5 rounded-md text-discord-muted hover:text-white';
+      document.getElementById('tab-login').className = !isReg ? 'py-1.5 rounded-md bg-discord-brand text-white' : 'py-1.5 rounded-md text-discord-muted hover:text-white';
       document.getElementById('auth-error').classList.add('hidden');
     }
 
@@ -902,10 +886,8 @@
       menu.querySelector('[data-ctx="edit"]').classList.toggle('hidden', !isOwn);
       menu.querySelector('[data-ctx="delete"]').classList.toggle('hidden', !canDelete);
       menu.classList.remove('hidden');
-      const maxX = window.innerWidth - 165;
-      const maxY = window.innerHeight - 150;
-      menu.style.left = Math.max(8, Math.min(x, maxX)) + 'px';
-      menu.style.top = Math.max(8, Math.min(y, maxY)) + 'px';
+      menu.style.left = Math.max(8, Math.min(x, window.innerWidth - 165)) + 'px';
+      menu.style.top = Math.max(8, Math.min(y, window.innerHeight - 150)) + 'px';
     }
 
     function setMobileChannelsDrawer(open) {
@@ -1010,7 +992,6 @@
         title.textContent = 'Direct Messages';
         gear.classList.add('hidden');
 
-        // Add Friend form
         const addBox = document.createElement('form');
         addBox.className = 'px-1 space-y-1.5 pb-2 border-b border-discord-border';
         addBox.innerHTML = `
@@ -1031,7 +1012,6 @@
         };
         list.appendChild(addBox);
 
-        // Incoming Friend Requests
         const incoming = (state.friendRequests || []).filter(r => r.toUid === state.user?.uid && r.status === 'pending');
         if (incoming.length) {
           const reqHeader = document.createElement('div');
@@ -1056,7 +1036,6 @@
           });
         }
 
-        // Friends list
         const myFriends = state.user ? (state.friends[state.user.uid] || []) : [];
         const friendsLabel = document.createElement('div');
         friendsLabel.className = 'px-2 pt-1 text-[11px] font-bold uppercase tracking-wider text-discord-muted';
@@ -1422,9 +1401,7 @@
         const avContent = u.avatarUrl
           ? `<img src="${escapeHtml(u.avatarUrl)}" alt="" class="w-full h-full object-cover" />`
           : escapeHtml(label[0].toUpperCase());
-        const nameStyle = lvl > 0
-          ? `color: rgb(${Math.round(52 + lvl * 80)}, ${Math.round(211 + lvl * 44)}, ${Math.round(153 + lvl * 50)});`
-          : '';
+        const nameStyle = lvl > 0 ? `color: rgb(${Math.round(52 + lvl * 80)}, ${Math.round(211 + lvl * 44)}, ${Math.round(153 + lvl * 50)});` : '';
         row.innerHTML = `
           <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 overflow-hidden ${lvl > 0 ? 'speaking-ring' : (STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online)}" style="background:${u.color}">${avContent}</div>
           <div class="min-w-0 flex-1">
@@ -1814,7 +1791,7 @@
         const newUser = {
           uid,
           displayName,
-          username: usernameRaw,
+          username: usernameLower,
           usernameLower,
           color: state.selectedColor,
           roles: ['Member'],
