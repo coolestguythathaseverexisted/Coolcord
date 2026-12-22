@@ -547,7 +547,29 @@
     const AVATAR_COLORS = ['#5865f2', '#23a55a', '#f0b232', '#da373c', '#eb459e', '#00a8fc'];
     const TEXT_EXTS = new Set(['txt', 'json', 'cs', 'js', 'ts', 'py', 'html', 'css', 'md', 'xml', 'yaml', 'yml', 'csv', 'log', 'sh', 'c', 'cpp', 'h', 'java']);
     // Replace or prepend your own TURN credentials (e.g. Metered.ca / Cloudflare Calls) here if public relays fail.
-    const CUSTOM_ICE_SERVERS = [];
+const CUSTOM_ICE_SERVERS = [
+  { urls: 'stun:stun.relay.metered.ca:80' },
+  {
+    urls: 'turn:global.relay.metered.ca:80',
+    username: '1c5bbb67fdfe440c835046a9',
+    credential: 'pO/4UnRMfAXB+/iA'
+  },
+  {
+    urls: 'turn:global.relay.metered.ca:80?transport=tcp',
+    username: '1c5bbb67fdfe440c835046a9',
+    credential: 'pO/4UnRMfAXB+/iA'
+  },
+  {
+    urls: 'turn:global.relay.metered.ca:443',
+    username: '1c5bbb67fdfe440c835046a9',
+    credential: 'pO/4UnRMfAXB+/iA'
+  },
+  {
+    urls: 'turns:global.relay.metered.ca:443?transport=tcp',
+    username: '1c5bbb67fdfe440c835046a9',
+    credential: 'pO/4UnRMfAXB+/iA'
+  }
+];
     const STATUS_RING_CLASSES = {
       online: 'ring-2 ring-discord-green',
       idle: 'ring-2 ring-amber-400',
