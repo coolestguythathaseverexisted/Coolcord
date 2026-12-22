@@ -656,7 +656,11 @@
       { title: 'Fire', url: 'https://media.giphy.com/media/26AHONQ79FdWZhAIy/giphy.gif' },
       { title: 'Laughing', url: 'https://media.giphy.com/media/10JhviFuU2gWD6/giphy.gif' },
       { title: 'Clap', url: 'https://media.giphy.com/media/3o7abKhOpu0NwenH3O/giphy.gif' },
-      { title: 'Celebration', url: 'https://media.giphy.com/media/26tOZ42Mg6pbTUPHW/giphy.gif' }
+      { title: 'Celebration', url: 'https://media.giphy.com/media/26tOZ42Mg6pbTUPHW/giphy.gif' },
+      { title: 'Cat Vibe', url: 'https://media.giphy.com/media/JIX9t2j0ZTN9S/giphy.gif' },
+      { title: 'GG', url: 'https://media.giphy.com/media/3o6Zt481isNVuQI1l6/giphy.gif' },
+      { title: 'Mind Blown', url: 'https://media.giphy.com/media/xT0xeJpnrWC4XWblEk/giphy.gif' },
+      { title: 'Dance', url: 'https://media.giphy.com/media/l3vRlT2k2L35Cnn5C/giphy.gif' }
     ];
 
     const CUSTOM_ICE_SERVERS = [
@@ -783,13 +787,12 @@
       if (document.hidden || !document.hasFocus()) return 'idle';
       return 'online';
     }
-
-    function showToast(msg) {
-      const el = document.getElementById('toast');
-      el.textContent = msg;
-      el.classList.remove('hidden');
-      clearTimeout(showToast._t);
-      showToast._t = setTimeout(() => el.classList.add('hidden'), 3000);
+    function getActivePresenceStatus(u = state.user) {
+      if (!u) return 'invisible';
+      if (isGuestUser(u)) return 'invisible';
+      const base = u.status || 'online';
+      if (base === 'dnd' || base === 'idle' || base === 'invisible') return base;
+      return document.hidden ? 'idle' : 'online';
     }
 
     function maybeNotify(title, body, isPing = false) {
@@ -1334,7 +1337,7 @@
     function renderSelfFooter() {
       if (!state.user) return;
       const label = getUserLabel(state.user);
-      const status = getEffectiveStatus(state.user);
+      const status = getActivePresenceStatus(state.user);
       document.getElementById('self-name').innerHTML = `<span class="truncate">${escapeHtml(label)}</span> ${getCrownHtml(state.user)}`;
       document.getElementById('self-id').textContent = `@${state.user.username} · ${status}`;
       const av = document.getElementById('self-avatar');
@@ -1343,9 +1346,15 @@
       document.getElementById('open-dev-menu-btn').classList.toggle('hidden', !isVerifiedOwnerSync(state.user));
 
       const incomingCount = (state.friendRequests || []).filter(r => r.toUid === state.user.uid && r.status === 'pending').length;
+      const dmUnread = Object.entries(state.unreadByScope || {})
+        .filter(([k]) => k.startsWith('dm:'))
+        .reduce((acc, [, v]) => ({ count: acc.count + (v?.count || 0), pings: acc.pings + (v?.pings || 0) }), { count: 0, pings: 0 });
       const badge = document.getElementById('dm-request-badge');
-      badge.textContent = String(incomingCount);
-      badge.classList.toggle('hidden', incomingCount === 0);
+      const totalBadge = incomingCount + dmUnread.pings + dmUnread.count;
+      badge.textContent = totalBadge > 99 ? '99+' : String(totalBadge);
+      badge.classList.toggle('hidden', totalBadge === 0);
+      badge.classList.toggle('bg-discord-red', incomingCount > 0 || dmUnread.pings > 0);
+      badge.classList.toggle('bg-slate-500', incomingCount === 0 && dmUnread.pings === 0 && dmUnread.count > 0);
     }
 
     function renderServers() {
@@ -1566,6 +1575,7 @@
             }
             if (sig.kind === 'call-accept') {
               if (state.dmCall.phase === 'outgoing' && state.dmCall.peerUid === sig.from_uid) {
+                if (state.voice.connectedChannelId) leaveVoiceChannel(true);
                 const targetChannelId = sig.payload?.channelId || sig.channel_id || state.dmCall.channelId;
                 state.dmCall = { ...state.dmCall, phase: 'connected', channelId: targetChannelId };
                 renderDmCallModal();
@@ -1859,7 +1869,7 @@
       for (const url of endpoints) {
         try {
           const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-          const t = controller ? setTimeout(() => controller.abort(), 4500) : null;
+          const t = controller ? setTimeout(() => controller.abort(), 3000) : null;
           const res = await fetch(url, { signal: controller ? controller.signal : undefined });
           if (t) clearTimeout(t);
           if (!res.ok) continue;
@@ -1881,7 +1891,8 @@
 
       if (!q) return GIF_PRESETS;
       const ql = q.toLowerCase();
-      const matches = GIF_PRESETS.filter(g => g.title.toLowerCase().includes(ql) || g.url.toLowerCase().includes(ql));
+      const terms = ql.split(/\s+/).filter(Boolean);
+      const matches = GIF_PRESETS.filter(g => terms.some(t => g.title.toLowerCase().includes(t) || g.url.toLowerCase().includes(t)));
       return matches.length ? matches : GIF_PRESETS;
     }
 
@@ -2218,17 +2229,8 @@
         if (TEXT_EXTS.has(ext) && file.size <= 256 * 1024) {
           try { textContent = await file.text(); } catch (_) {}
         }
-        let dataUrl = null;
-        if (file.size <= 2.5 * 1024 * 1024 && (file.type.startsWith('image/') || file.type.startsWith('audio/') || file.type.startsWith('video/'))) {
-          dataUrl = await new Promise(resolve => {
-            const r = new FileReader();
-            r.onload = () => resolve(typeof r.result === 'string' ? r.result : null);
-            r.onerror = () => resolve(null);
-            r.readAsDataURL(file);
-          });
-        }
-        const url = dataUrl || URL.createObjectURL(file);
-        out.push({ name: file.name, mime: file.type, url, dataUrl, textContent, uploadedAt: now });
+        const url = URL.createObjectURL(file);
+        out.push({ name: file.name, mime: file.type, url, dataUrl: null, textContent, uploadedAt: now });
       }
       return out;
     }
@@ -2742,9 +2744,30 @@
       document.getElementById('gif-search-popup')?.classList.add('hidden');
     });
 
+    async function restoreStatusOnReturn() {
+      if (!state.user || isGuestUser()) return;
+      if (state.user.status === 'invisible' && state.user.prevStatusBeforeExit) {
+        state.user.status = state.user.prevStatusBeforeExit;
+        delete state.user.prevStatusBeforeExit;
+        const idx = state.users.findIndex(u => u.uid === state.user.uid);
+        if (idx >= 0) {
+          state.users[idx].status = state.user.status;
+          delete state.users[idx].prevStatusBeforeExit;
+        }
+        savePersistedState();
+        await syncProfileToSupabase(state.user).catch(() => {});
+      }
+    }
+
     const markOfflineOnExit = () => {
       if (state.voice.connectedChannelId) leaveVoiceChannel(true);
       if (state.user && !isGuestUser()) {
+        const prevStatus = state.user.status && state.user.status !== 'invisible'
+          ? state.user.status
+          : (state.user.prevStatusBeforeExit || 'online');
+        state.user.prevStatusBeforeExit = prevStatus;
+        state.user.status = 'invisible';
+        savePersistedState();
         const payload = JSON.stringify({
           uid: state.user.uid,
           display_name: state.user.displayName || state.user.username,
@@ -2761,38 +2784,70 @@
         try {
           fetch(`${SUPABASE_URL}/rest/v1/profiles?on_conflict=uid`, {
             method: 'POST',
+            keepalive: true,
             headers: sbHeaders({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
-            body: payload,
-            keepalive: true
+            body: payload
           }).catch(() => {});
         } catch (_) {}
       }
     };
-
     window.addEventListener('pagehide', markOfflineOnExit);
     window.addEventListener('beforeunload', markOfflineOnExit);
 
-    async function restoreStatusOnReturn() {
-      if (!state.user || isGuestUser()) return;
-      if (state.user.status === 'invisible' && state.user.prevStatusBeforeExit) {
-        state.user.status = state.user.prevStatusBeforeExit;
-        delete state.user.prevStatusBeforeExit;
-        savePersistedState();
-        renderSelfFooter();
-        await syncProfileToSupabase(state.user).catch(() => {});
+    document.getElementById('message-input').addEventListener('input', e => {
+      const val = e.target.value || '';
+      const popup = document.getElementById('mention-popup');
+      if (!popup) return;
+      const match = val.match(/(?:^|\s)@([A-Za-z0-9_.-]*)$/);
+      if (!match) {
+        popup.classList.add('hidden');
+        return;
       }
-    }
+      const query = (match[1] || '').toLowerCase();
+      const srv = getActiveServer();
+      const pool = srv ? state.users.filter(u => isUserInServer(srv, u.uid)) : state.users;
+      const matches = pool
+        .filter(u => u.uid !== state.user?.uid && !isBlocked(u.uid))
+        .filter(u => (u.usernameLower || '').includes(query) || getUserLabel(u).toLowerCase().includes(query))
+        .slice(0, 8);
+      if (!matches.length) {
+        popup.classList.add('hidden');
+        return;
+      }
+      popup.innerHTML = matches.map(u => {
+        const label = getUserLabel(u);
+        return `<button type="button" data-mention="${escapeHtml(u.username)}" class="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-left text-xs hover:bg-discord-hover text-white"><span class="w-5 h-5 rounded-full flex items-center justify-center font-bold shrink-0" style="background:${u.color}">${escapeHtml(label[0].toUpperCase())}</span><span class="truncate">${escapeHtml(label)} <span class="text-discord-muted">@${escapeHtml(u.username)}</span></span></button>`;
+      }).join('');
+      popup.querySelectorAll('[data-mention]').forEach(btn => {
+        btn.onclick = () => {
+          const cur = document.getElementById('message-input').value;
+          document.getElementById('message-input').value = cur.replace(/(?:^|\s)@([A-Za-z0-9_.-]*)$/, m => `${m.startsWith(' ') ? ' ' : ''}@${btn.dataset.mention} `);
+          popup.classList.add('hidden');
+          document.getElementById('message-input').focus();
+        };
+      });
+      popup.classList.remove('hidden');
+    });
 
+    document.addEventListener('click', e => {
+      if (!e.target.closest('#mention-popup') && !e.target.closest('#message-input')) {
+        document.getElementById('mention-popup')?.classList.add('hidden');
+      }
+    });
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) {
         restoreStatusOnReturn();
         renderSelfFooter();
+        renderMembers();
+      } else if (state.user && !isGuestUser()) {
+        syncProfileToSupabase(state.user).catch(() => {});
       }
     });
 
     window.addEventListener('focus', () => {
       restoreStatusOnReturn();
       renderSelfFooter();
+      renderMembers();
     });
 
     (async function boot() {
