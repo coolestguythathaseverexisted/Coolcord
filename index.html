@@ -653,7 +653,13 @@
           return { __error: true, status: res.status, message: text || res.statusText };
         }
         if (res.status === 204) return true;
-        return await res.json();
+        const text = await res.text();
+        if (!text || !text.trim()) return true;
+        try {
+          return JSON.parse(text);
+        } catch (_) {
+          return true;
+        }
       } catch (err) {
         return { __error: true, status: 0, message: err?.message || 'Network error' };
       }
