@@ -675,7 +675,21 @@
     }
 
     async function deleteMessageFromSupabase(msgId) {
-      await sbFetch(`messages?id=eq.${encodeURIComponent(msgId)}`, { method: 'DELETE' });
+      try {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/messages?id=eq.${encodeURIComponent(msgId)}`, {
+          method: 'DELETE',
+          headers: sbHeaders()
+        });
+        if (!res.ok) {
+          const errText = await res.text().catch(() => '');
+          showToast(`Delete sync failed (${res.status}): ${errText.slice(0, 80)}`);
+          return false;
+        }
+        return true;
+      } catch (_) {
+        showToast('Delete sync failed: network error.');
+        return false;
+      }
     }
 
     async function syncFriendLinkToSupabase(link) {
@@ -877,10 +891,9 @@
 
       const msgs = await sbFetch('messages?select=*&order=created_at.asc&limit=300');
       if (Array.isArray(msgs)) {
-        const byId = new Map(state.messages.map(m => [m.id, m]));
-        msgs.forEach(m => {
+        const serverMsgs = msgs.map(m => {
           const createdMs = m.created_at ? new Date(m.created_at).getTime() : Date.now();
-          byId.set(m.id, {
+          return {
             id: m.id,
             scope: m.scope,
             authorId: m.author_id,
@@ -893,9 +906,11 @@
             attachments: Array.isArray(m.attachments) ? m.attachments : [],
             reactions: m.reactions && typeof m.reactions === 'object' ? m.reactions : {},
             edited: !!m.edited
-          });
+          };
         });
-        state.messages = Array.from(byId.values()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+        const serverIds = new Set(serverMsgs.map(m => m.id));
+        const localUnsynced = state.messages.filter(m => m.syncFailed && !serverIds.has(m.id));
+        state.messages = [...serverMsgs, ...localUnsynced].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
       }
 
       const links = await sbFetch('friend_links?select=*');
@@ -1675,12 +1690,13 @@
           <div class="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm shrink-0 cursor-pointer overflow-hidden ${STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online}" style="background:${authorObj?.color || msg.color || '#5865f2'}" data-profile-uid="${escapeHtml(msg.authorId)}">${avContent}</div>
           <div class="flex-1 min-w-0">
             ${msg.replyTo ? `<button type="button" data-jump-msg="${escapeHtml(msg.replyTo.id || '')}" class="block text-left text-xs text-discord-muted hover:text-white mb-0.5 truncate max-w-full">Replying to <b>${escapeHtml(msg.replyTo.author)}</b>: ${escapeHtml((msg.replyTo.text || '').slice(0, 60))}</button>` : ''}
-            <div class="flex items-baseline gap-2">
-              <button type="button" data-profile-uid="${escapeHtml(msg.authorId)}" class="font-semibold text-sm text-white hover:underline">${escapeHtml(authorObj ? getUserLabel(authorObj) : msg.author)}</button>
+            <div class="flex items-baseline gap-2 min-w-0 overflow-hidden">
+              <button type="button" data-profile-uid="${escapeHtml(msg.authorId)}" class="font-semibold text-sm text-white hover:underline truncate max-w-[160px] sm:max-w-[240px] shrink">${escapeHtml(authorObj ? getUserLabel(authorObj) : msg.author)}</button>
               ${getCrownHtml(msg.authorId)}
-              <span class="text-[11px] text-discord-muted">${escapeHtml(msg.time)}</span>
-              ${msg.edited ? '<span class="text-[10px] text-discord-muted">(edited)</span>' : ''}
-            ${msg.text ? `<div class="text-sm ${msg.syncFailed ? 'text-red-400 font-medium' : 'text-discord-text'} break-words mt-0.5">${formatMessageText(msg.text)}</div>` : ''}
+              <span class="text-[11px] text-discord-muted shrink-0 whitespace-nowrap">${escapeHtml(msg.time)}</span>
+              ${msg.edited ? '<span class="text-[10px] text-discord-muted shrink-0">(edited)</span>' : ''}
+            </div>
+            ${msg.text ? `<div class="text-sm ${msg.syncFailed ? 'text-red-400 font-medium' : 'text-discord-text'} break-words whitespace-pre-wrap mt-0.5">${formatMessageText(msg.text)}</div>` : ''}
             ${msg.syncFailed ? `<div class="text-[11px] text-red-400 mt-0.5">Failed to sync — <button type="button" data-retry-sync="${escapeHtml(msg.id)}" class="underline hover:text-red-300">Retry</button></div>` : ''}
             ${attsHtml ? `<div class="mt-2 flex flex-col gap-2">${attsHtml}</div>` : ''}
             ${rxHtml ? `<div class="mt-1.5 flex flex-wrap items-center gap-1.5">${rxHtml}</div>` : ''}
