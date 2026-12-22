@@ -791,10 +791,15 @@
         payload,
         created_at: new Date().toISOString()
       };
-      const res = await upsertWithSchemaFallback('voice_signals', row, 'id');
-      if (!res.ok) {
-        console.warn('Voice signal error:', res.error, row);
-        showToast(`Call signal failed (${res.error})`);
+      const res = await sbFetch('voice_signals', {
+        method: 'POST',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify(row)
+      });
+      if (res?.__error) {
+        const errText = `${res.status}: ${res.message}`;
+        console.warn('Voice signal error:', errText, row);
+        showToast(`Call signal failed (${errText})`);
       }
     }
 
