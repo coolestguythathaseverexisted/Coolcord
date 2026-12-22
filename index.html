@@ -611,12 +611,19 @@
         body: JSON.stringify(body)
       }).catch(() => null);
 
-      let res = await sendPayload(payloadWithAttachments);
+      let payload = { ...payloadWithAttachments };
+      let res = await sendPayload(payload);
       let errText = res && !res.ok ? await res.text().catch(() => '') : '';
 
-      // If the table doesn't have the `attachments` column yet (PGRST204), retry without it.
-      if (res && res.status === 400 && errText.includes('attachments')) {
-        res = await sendPayload(basePayload);
+      // Retry without any column PostgREST reports as missing (PGRST204).
+      for (let attempt = 0; attempt < 6 && res && res.status === 400 && errText.includes('PGRST204'); attempt++) {
+        const match = errText.match(/Could not find the '([^']+)' column/);
+        const missingCol = match?.[1];
+        if (!missingCol || !(missingCol in payload)) break;
+        const nextPayload = { ...payload };
+        delete nextPayload[missingCol];
+        payload = nextPayload;
+        res = await sendPayload(payload);
         errText = res && !res.ok ? await res.text().catch(() => '') : '';
       }
 
