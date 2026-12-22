@@ -892,13 +892,21 @@
           { urls: 'stun:stun.l.google.com:19302' },
           { urls: 'stun:stun1.l.google.com:19302' },
           { urls: 'stun:stun.cloudflare.com:3478' },
-          // Public TURN relay fallback for Phone <-> PC / strict NATs.
-          // For production reliability, replace with your own free Metered.ca or Cloudflare TURN credentials.
+          // Public TURN relay fallbacks for Phone <-> PC / strict NATs.
           {
             urls: [
               'turn:openrelay.metered.ca:80',
               'turn:openrelay.metered.ca:443',
               'turn:openrelay.metered.ca:443?transport=tcp'
+            ],
+            username: 'openrelayproject',
+            credential: 'openrelayproject'
+          },
+          {
+            urls: [
+              'turn:a.relay.metered.ca:80',
+              'turn:a.relay.metered.ca:443',
+              'turn:a.relay.metered.ca:443?transport=tcp'
             ],
             username: 'openrelayproject',
             credential: 'openrelayproject'
@@ -942,8 +950,17 @@
       };
 
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'failed') {
+        if (pc.connectionState === 'connected') {
+          showToast('Voice connected!');
+        } else if (pc.connectionState === 'failed') {
+          showToast('Voice connection failed (NAT/TURN blocked).');
           cleanupPeerConnection(peerUid);
+        }
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        if (pc.iceConnectionState === 'failed') {
+          try { pc.restartIce(); } catch (_) {}
         }
       };
 
