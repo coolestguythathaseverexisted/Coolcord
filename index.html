@@ -581,7 +581,7 @@
 
     async function syncMessageToSupabase(msg) {
       if (!msg || !msg.id) return;
-      const payload = {
+      const basePayload = {
         id: msg.id,
         scope: msg.scope,
         author_id: msg.authorId,
@@ -589,6 +589,12 @@
         color: msg.color || '#5865f2',
         text: msg.text || '',
         reply_to: msg.replyTo || null,
+        reactions: msg.reactions || {},
+        edited: !!msg.edited,
+        created_at: new Date(msg.createdAt || Date.now()).toISOString()
+      };
+      const payloadWithAttachments = {
+        ...basePayload,
         attachments: (msg.attachments || []).map(a => ({
           name: a.name,
           mime: a.mime,
@@ -596,20 +602,35 @@
           bucketPath: a.bucketPath || null,
           textContent: a.textContent || null,
           uploadedAt: a.uploadedAt || msg.createdAt || Date.now()
-        })),
-        reactions: msg.reactions || {},
-        edited: !!msg.edited,
-        created_at: new Date(msg.createdAt || Date.now()).toISOString()
+        }))
       };
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/messages?on_conflict=id`, {
+
+      const sendPayload = body => fetch(`${SUPABASE_URL}/rest/v1/messages?on_conflict=id`, {
         method: 'POST',
         headers: sbHeaders({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
-        body: JSON.stringify(payload)
+        body: JSON.stringify(body)
       }).catch(() => null);
-      if (!res || !res.ok) {
-        const errText = res ? await res.text().catch(() => '') : 'Network error';
-        showToast(`Message sync failed (${res?.status || 'err'}): ${errText.slice(0, 80)}`);
+
+      let res = await sendPayload(payloadWithAttachments);
+      let errText = res && !res.ok ? await res.text().catch(() => '') : '';
+
+      // If the table doesn't have the `attachments` column yet (PGRST204), retry without it.
+      if (res && res.status === 400 && errText.includes('attachments')) {
+        res = await sendPayload(basePayload);
+        errText = res && !res.ok ? await res.text().catch(() => '') : '';
       }
+
+      if (!res || !res.ok) {
+        msg.syncFailed = true;
+        savePersistedState();
+        renderMessages();
+        showToast(`Message sync failed (${res?.status || 'err'}): ${errText.slice(0, 80)}`);
+        return;
+      }
+
+      msg.syncFailed = false;
+      savePersistedState();
+      renderMessages();
     }
 
     async function deleteMessageFromSupabase(msgId) {
@@ -1612,8 +1633,8 @@
               ${getCrownHtml(msg.authorId)}
               <span class="text-[11px] text-discord-muted">${escapeHtml(msg.time)}</span>
               ${msg.edited ? '<span class="text-[10px] text-discord-muted">(edited)</span>' : ''}
-            </div>
-            ${msg.text ? `<div class="text-sm text-discord-text break-words mt-0.5">${formatMessageText(msg.text)}</div>` : ''}
+            ${msg.text ? `<div class="text-sm ${msg.syncFailed ? 'text-red-400 font-medium' : 'text-discord-text'} break-words mt-0.5">${formatMessageText(msg.text)}</div>` : ''}
+            ${msg.syncFailed ? `<div class="text-[11px] text-red-400 mt-0.5">Failed to sync — <button type="button" data-retry-sync="${escapeHtml(msg.id)}" class="underline hover:text-red-300">Retry</button></div>` : ''}
             ${attsHtml ? `<div class="mt-2 flex flex-col gap-2">${attsHtml}</div>` : ''}
             ${rxHtml ? `<div class="mt-1.5 flex flex-wrap items-center gap-1.5">${rxHtml}</div>` : ''}
           </div>
@@ -1642,6 +1663,12 @@
       container.querySelectorAll('[data-rx]').forEach(btn => btn.onclick = () => toggleReaction(btn.dataset.rx, btn.dataset.emoji));
       container.querySelectorAll('[data-edit]').forEach(btn => btn.onclick = () => openEditModal(btn.dataset.edit));
       container.querySelectorAll('[data-delete]').forEach(btn => btn.onclick = () => deleteMessage(btn.dataset.delete));
+      container.querySelectorAll('[data-retry-sync]').forEach(btn => {
+        btn.onclick = () => {
+          const msg = state.messages.find(m => m.id === btn.dataset.retrySync);
+          if (msg) syncMessageToSupabase(msg);
+        };
+      });
       container.querySelectorAll('[data-profile-uid]').forEach(el => el.onclick = () => openProfileModal(el.dataset.profileUid));
       container.querySelectorAll('[data-dock-media]').forEach(btn => {
         btn.onclick = () => dockPersistentMedia(btn.dataset.dockMedia, btn.dataset.dockName, btn.dataset.dockType);
