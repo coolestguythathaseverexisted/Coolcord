@@ -600,6 +600,242 @@
       }
     }
 
+    async function syncMessageToSupabase(msg) {
+      if (!msg || !msg.id) return false;
+      const authorLabel = msg.author || getUserLabel(state.user) || 'User';
+      let payload = {
+        id: msg.id,
+        scope: msg.scope,
+        author_id: msg.authorId,
+        author: authorLabel,
+        author_name: authorLabel,
+        color: msg.color || '#5865f2',
+        text: msg.text || '',
+        reply_to: msg.replyTo || null,
+        attachments: (msg.attachments || []).map(a => ({
+          name: a.name,
+          mime: a.mime,
+          url: a.url && !a.url.startsWith('blob:') ? a.url : null,
+          bucketPath: a.bucketPath || null,
+          textContent: a.textContent || null,
+          uploadedAt: a.uploadedAt || msg.createdAt || Date.now()
+        })),
+        reactions: msg.reactions || {},
+        edited: !!msg.edited,
+        created_at: new Date(msg.createdAt || Date.now()).toISOString()
+      };
+
+      const sendPayload = body => fetch(`${SUPABASE_URL}/rest/v1/messages?on_conflict=id`, {
+        method: 'POST',
+        headers: sbHeaders({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
+        body: JSON.stringify(body)
+      }).catch(() => null);
+
+      let res = await sendPayload(payload);
+      let errText = res && !res.ok ? await res.text().catch(() => '') : '';
+
+      for (let attempt = 0; attempt < 8 && res && res.status === 400; attempt++) {
+        if (errText.includes('PGRST204')) {
+          const match = errText.match(/Could not find the '([^']+)' column/);
+          const missingCol = match?.[1];
+          if (!missingCol || !(missingCol in payload)) break;
+          const nextPayload = { ...payload };
+          delete nextPayload[missingCol];
+          payload = nextPayload;
+        } else if (errText.includes('23502')) {
+          const match = errText.match(/null value in column "([^"]+)"/);
+          const reqCol = match?.[1];
+          if (!reqCol) break;
+          if (reqCol.includes('author') || reqCol.includes('user') || reqCol.includes('name')) {
+            payload = { ...payload, [reqCol]: authorLabel };
+          } else {
+            break;
+          }
+        } else {
+          break;
+        }
+        res = await sendPayload(payload);
+        errText = res && !res.ok ? await res.text().catch(() => '') : '';
+      }
+
+      if (!res || !res.ok) {
+        msg.syncFailed = true;
+        savePersistedState();
+        renderMessages();
+        showToast(`Message sync failed (${res?.status || 'err'}): ${errText.slice(0, 90)}`);
+        return false;
+      }
+
+      if (msg.syncFailed) {
+        msg.syncFailed = false;
+        savePersistedState();
+        renderMessages();
+      }
+      return true;
+    }
+
+    async function deleteMessageFromSupabase(msgId) {
+      await sbFetch(`messages?id=eq.${encodeURIComponent(msgId)}`, { method: 'DELETE' });
+    }
+
+    async function syncFriendLinkToSupabase(link) {
+      if (!link || !link.id) return false;
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/friend_links?on_conflict=id`, {
+        method: 'POST',
+        headers: sbHeaders({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
+        body: JSON.stringify({
+          id: link.id,
+          from_uid: link.fromUid,
+          to_uid: link.toUid,
+          status: link.status || 'pending',
+          updated_at: new Date().toISOString()
+        })
+      }).catch(() => null);
+      if (!res || !res.ok) {
+        const errText = res ? await res.text().catch(() => '') : '';
+        showToast(`Friend request sync failed (${res?.status || 'err'}): ${errText.slice(0, 80)}`);
+        return false;
+      }
+      return true;
+    }
+
+    async function deleteFriendLinkFromSupabase(linkId) {
+      if (!linkId) return;
+      await sbFetch(`friend_links?id=eq.${encodeURIComponent(linkId)}`, { method: 'DELETE' });
+    }
+
+    async function syncVoicePresenceToSupabase(channelId, speaking = false, muted = false) {
+      if (!state.user?.uid) return;
+      if (!channelId) {
+        state.voicePresence = (state.voicePresence || []).filter(p => p.uid !== state.user.uid);
+        await sbFetch(`voice_presence?uid=eq.${encodeURIComponent(state.user.uid)}`, { method: 'DELETE' });
+        return;
+      }
+      const row = {
+        uid: state.user.uid,
+        channel_id: channelId,
+        speaking: !!speaking,
+        muted: !!muted,
+        updated_at: new Date().toISOString()
+      };
+      const others = (state.voicePresence || []).filter(p => p.uid !== state.user.uid);
+      state.voicePresence = [...others, row];
+      await fetch(`${SUPABASE_URL}/rest/v1/voice_presence?on_conflict=uid`, {
+        method: 'POST',
+        headers: sbHeaders({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
+        body: JSON.stringify(row)
+      }).catch(() => null);
+    }
+
+    function ensureRemoteAudioHost() {
+      if (!remoteAudioHost) {
+        remoteAudioHost = document.createElement('div');
+        remoteAudioHost.id = 'remote-audio-host';
+        remoteAudioHost.style.display = 'none';
+        document.body.appendChild(remoteAudioHost);
+      }
+      return remoteAudioHost;
+    }
+
+    function closePeerConnections() {
+      rtcPeers.forEach(pc => {
+        try { pc.close(); } catch (_) {}
+      });
+      rtcPeers.clear();
+      if (remoteAudioHost) remoteAudioHost.innerHTML = '';
+    }
+
+    async function sendVoiceSignal(toUid, channelId, kind, payload) {
+      if (!state.user?.uid || !toUid || !channelId) return;
+      const id = `sig-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      await fetch(`${SUPABASE_URL}/rest/v1/voice_signals`, {
+        method: 'POST',
+        headers: sbHeaders({ Prefer: 'return=minimal' }),
+        body: JSON.stringify({
+          id,
+          from_uid: state.user.uid,
+          to_uid: toUid,
+          channel_id: channelId,
+          kind,
+          payload
+        })
+      }).catch(() => null);
+    }
+
+    function createPeerConnection(peerUid, channelId) {
+      const existing = rtcPeers.get(peerUid);
+      if (existing) return existing;
+      const pc = new RTCPeerConnection(RTC_CONFIG);
+      if (state.voice.stream) {
+        state.voice.stream.getTracks().forEach(t => pc.addTrack(t, state.voice.stream));
+      }
+      pc.onicecandidate = e => {
+        if (e.candidate) sendVoiceSignal(peerUid, channelId, 'ice', e.candidate.toJSON());
+      };
+      pc.ontrack = e => {
+        const host = ensureRemoteAudioHost();
+        let audio = host.querySelector(`audio[data-peer="${peerUid}"]`);
+        if (!audio) {
+          audio = document.createElement('audio');
+          audio.dataset.peer = peerUid;
+          audio.autoplay = true;
+          audio.playsInline = true;
+          host.appendChild(audio);
+        }
+        if (e.streams && e.streams[0]) {
+          audio.srcObject = e.streams[0];
+          audio.play().catch(() => {});
+        }
+      };
+      rtcPeers.set(peerUid, pc);
+      return pc;
+    }
+
+    async function syncWebRtcMesh() {
+      const channelId = state.voice.connectedChannelId;
+      if (!channelId || !state.user?.uid) return;
+
+      const others = (state.voicePresence || [])
+        .filter(p => p.channel_id === channelId && p.uid !== state.user.uid)
+        .map(p => p.uid);
+
+      for (const peerUid of others) {
+        if (!rtcPeers.has(peerUid) && state.user.uid < peerUid) {
+          try {
+            const pc = createPeerConnection(peerUid, channelId);
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            await sendVoiceSignal(peerUid, channelId, 'offer', pc.localDescription);
+          } catch (_) {}
+        }
+      }
+
+      const signals = await sbFetch(
+        `voice_signals?to_uid=eq.${encodeURIComponent(state.user.uid)}&channel_id=eq.${encodeURIComponent(channelId)}&order=created_at.asc&limit=50`
+      );
+      if (!Array.isArray(signals)) return;
+
+      for (const sig of signals) {
+        if (!sig?.id || seenSignalIds.has(sig.id)) continue;
+        seenSignalIds.add(sig.id);
+        try {
+          const pc = createPeerConnection(sig.from_uid, channelId);
+          if (sig.kind === 'offer') {
+            await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            await sendVoiceSignal(sig.from_uid, channelId, 'answer', pc.localDescription);
+          } else if (sig.kind === 'answer') {
+            if (pc.signalingState !== 'stable') {
+              await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
+            }
+          } else if (sig.kind === 'ice') {
+            await pc.addIceCandidate(new RTCIceCandidate(sig.payload));
+          }
+        } catch (_) {}
+      }
+    }
+
     function rebuildFriendsFromLinks() {
       const map = {};
       (state.friendRequests || []).forEach(r => {
