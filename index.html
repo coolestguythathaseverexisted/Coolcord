@@ -547,29 +547,29 @@
     const AVATAR_COLORS = ['#5865f2', '#23a55a', '#f0b232', '#da373c', '#eb459e', '#00a8fc'];
     const TEXT_EXTS = new Set(['txt', 'json', 'cs', 'js', 'ts', 'py', 'html', 'css', 'md', 'xml', 'yaml', 'yml', 'csv', 'log', 'sh', 'c', 'cpp', 'h', 'java']);
     // Replace or prepend your own TURN credentials (e.g. Metered.ca / Cloudflare Calls) here if public relays fail.
-const CUSTOM_ICE_SERVERS = [
-  { urls: 'stun:stun.relay.metered.ca:80' },
-  {
-    urls: 'turn:global.relay.metered.ca:80',
-    username: '1c5bbb67fdfe440c835046a9',
-    credential: 'pO/4UnRMfAXB+/iA'
-  },
-  {
-    urls: 'turn:global.relay.metered.ca:80?transport=tcp',
-    username: '1c5bbb67fdfe440c835046a9',
-    credential: 'pO/4UnRMfAXB+/iA'
-  },
-  {
-    urls: 'turn:global.relay.metered.ca:443',
-    username: '1c5bbb67fdfe440c835046a9',
-    credential: 'pO/4UnRMfAXB+/iA'
-  },
-  {
-    urls: 'turns:global.relay.metered.ca:443?transport=tcp',
-    username: '1c5bbb67fdfe440c835046a9',
-    credential: 'pO/4UnRMfAXB+/iA'
-  }
-];
+    const CUSTOM_ICE_SERVERS = [
+      { urls: 'stun:stun.relay.metered.ca:80' },
+      {
+        urls: 'turn:global.relay.metered.ca:80',
+        username: '1c5bbb67fdfe440c835046a9',
+        credential: 'pO/4UnRMfAXB+/iA'
+      },
+      {
+        urls: 'turn:global.relay.metered.ca:80?transport=tcp',
+        username: '1c5bbb67fdfe440c835046a9',
+        credential: 'pO/4UnRMfAXB+/iA'
+      },
+      {
+        urls: 'turn:global.relay.metered.ca:443',
+        username: '1c5bbb67fdfe440c835046a9',
+        credential: 'pO/4UnRMfAXB+/iA'
+      },
+      {
+        urls: 'turns:global.relay.metered.ca:443?transport=tcp',
+        username: '1c5bbb67fdfe440c835046a9',
+        credential: 'pO/4UnRMfAXB+/iA'
+      }
+    ];
     const STATUS_RING_CLASSES = {
       online: 'ring-2 ring-discord-green',
       idle: 'ring-2 ring-amber-400',
@@ -960,7 +960,13 @@ const CUSTOM_ICE_SERVERS = [
         if (audio.srcObject !== stream) {
           audio.srcObject = stream;
         }
-        const tryPlay = () => audio.play().catch(() => {});
+        audio.muted = false;
+        audio.volume = 1;
+        const tryPlay = () => {
+          audio.muted = false;
+          audio.volume = 1;
+          return audio.play().catch(() => {});
+        };
         tryPlay();
         const resume = () => {
           tryPlay();
@@ -990,7 +996,7 @@ const CUSTOM_ICE_SERVERS = [
       };
 
       pc.onicecandidate = event => {
-                if (event.candidate) {
+        if (event.candidate) {
           if (event.candidate.type === 'relay') sawRelayCandidate = true;
           sendVoiceSignal(peerUid, channelId, 'candidate', event.candidate.toJSON());
         }
@@ -1003,14 +1009,6 @@ const CUSTOM_ICE_SERVERS = [
             try { pc.addTrack(track, state.voice.stream); } catch (_) {}
           }
         }
-      }
-
-      if (isCaller) {
-        const offer = await pc.createOffer({ offerToReceiveAudio: true });
-        await pc.setLocalDescription(offer);
-        await sendVoiceSignal(peerUid, channelId, 'offer', offer);
-      }
-      return pc;
       }
 
       if (isCaller) {
@@ -2143,7 +2141,6 @@ const CUSTOM_ICE_SERVERS = [
       renderPendingAttachments();
     }
 
-    // Core helpers required by UI, auth, messaging, and modals
     function escapeHtml(v) {
       return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     }
@@ -2230,7 +2227,6 @@ const CUSTOM_ICE_SERVERS = [
         }));
       }
 
-      // Sync messages
       const remoteMessages = await sbFetch('messages?select=*&order=created_at.asc&limit=500');
       if (Array.isArray(remoteMessages)) {
         const localById = new Map((state.messages || []).map(m => [m.id, m]));
@@ -2256,7 +2252,6 @@ const CUSTOM_ICE_SERVERS = [
         state.messages = Array.from(localById.values()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
       }
 
-      // Sync friend requests / friendships
       const remoteFriends = await sbFetch('friend_links?select=*&limit=500');
       if (Array.isArray(remoteFriends)) {
         state.friendRequests = remoteFriends.map(r => ({
@@ -2276,7 +2271,6 @@ const CUSTOM_ICE_SERVERS = [
         state.friends = map;
       }
 
-      // Sync live voice presence
       const remoteVoice = await sbFetch('voice_presence?select=*&limit=100');
       if (Array.isArray(remoteVoice)) {
         state.voicePresence = remoteVoice;
