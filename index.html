@@ -298,10 +298,11 @@
         activeServerId: 'srv-1',
         activeChannelId: 'ch-general',
         activeDmUid: null,
-        authMode: 'login'
       };
-
-      let sbConfig = { url: '', key: '' };
+      let sbConfig = {
+        url: 'https://kyaxodhzogohtgaxctkf.supabase.co',
+        key: 'sb_publishable_sbr0AuZBCUWg5Bwet-_vOQ_-qSRHyi_'
+      };
       let syncTimer = null;
       let localStream = null;
       let peerConnections = {};
@@ -323,7 +324,10 @@
         } catch (e) {}
         try {
           const cfg = localStorage.getItem(SB_CFG_KEY);
-          if (cfg) sbConfig = JSON.parse(cfg);
+          if (cfg) {
+            const parsed = JSON.parse(cfg);
+            if (parsed.url && parsed.key) sbConfig = parsed;
+          }
         } catch (e) {}
       }
 
@@ -537,15 +541,18 @@
       }
 
       async function pullFromSupabase() {
-        if (!isSupabaseReady() || !state.currentUid) return;
+        if (!isSupabaseReady()) return;
         const base = sbConfig.url.replace(/\/$/, '');
         try {
-          const [profRes, msgRes, vpRes, sigRes] = await Promise.all([
+          const reqs = [
             fetch(`${base}/rest/v1/profiles?select=*`, { headers: sbHeaders() }),
             fetch(`${base}/rest/v1/messages?select=*&order=created_at.asc&limit=250`, { headers: sbHeaders() }),
-            fetch(`${base}/rest/v1/voice_presence?select=*`, { headers: sbHeaders() }),
-            fetch(`${base}/rest/v1/voice_signals?to_uid=eq.${encodeURIComponent(state.currentUid)}&order=created_at.asc`, { headers: sbHeaders() })
-          ]);
+            fetch(`${base}/rest/v1/voice_presence?select=*`, { headers: sbHeaders() })
+          ];
+          if (state.currentUid) {
+            reqs.push(fetch(`${base}/rest/v1/voice_signals?to_uid=eq.${encodeURIComponent(state.currentUid)}&order=created_at.asc`, { headers: sbHeaders() }));
+          }
+          const [profRes, msgRes, vpRes, sigRes] = await Promise.all(reqs);
 
           if (profRes.ok) {
             const rows = await profRes.json();
@@ -581,15 +588,17 @@
             state.voicePresence = await vpRes.json();
           }
 
-          if (sigRes.ok) {
-            const sigs = await sigRes.json();
-            for (const sig of sigs) {
-              if (processedSignalIds.has(sig.id)) continue;
-              processedSignalIds.add(sig.id);
-              await handleVoiceSignal(sig);
+          if (sigRes) {
+            if (sigRes.ok) {
+              const sigs = await sigRes.json();
+              for (const sig of sigs) {
+                if (processedSignalIds.has(sig.id)) continue;
+                processedSignalIds.add(sig.id);
+                await handleVoiceSignal(sig);
+              }
+            } else {
+              console.warn('voice_signals poll failed:', sigRes.status);
             }
-          } else {
-            console.warn('voice_signals poll failed:', sigRes.status);
           }
 
           saveLocal();
@@ -1018,6 +1027,7 @@
           renderApp();
           toast('Account created!', 'success');
         } else {
+          if (isSupabaseReady()) await pullFromSupabase();
           const found = Object.values(state.users).find((u) => u.usernameLower === username);
           if (!found || (found.passwordHash && found.passwordHash !== btoa(password))) {
             toast('Invalid username or password.', 'error');
