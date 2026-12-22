@@ -585,7 +585,8 @@
         id: msg.id,
         scope: msg.scope,
         author_id: msg.authorId,
-        author: msg.author,
+        author_name: msg.author || 'User',
+        author: msg.author || 'User',
         color: msg.color || '#5865f2',
         text: msg.text || '',
         reply_to: msg.replyTo || null,
@@ -615,14 +616,24 @@
       let res = await sendPayload(payload);
       let errText = res && !res.ok ? await res.text().catch(() => '') : '';
 
-      // Retry without any column PostgREST reports as missing (PGRST204).
-      for (let attempt = 0; attempt < 6 && res && res.status === 400 && errText.includes('PGRST204'); attempt++) {
-        const match = errText.match(/Could not find the '([^']+)' column/);
-        const missingCol = match?.[1];
-        if (!missingCol || !(missingCol in payload)) break;
-        const nextPayload = { ...payload };
-        delete nextPayload[missingCol];
-        payload = nextPayload;
+      // Retry without any column PostgREST reports as missing (PGRST204),
+      // and populate author_name/author if Postgres reports 23502 NOT NULL.
+      for (let attempt = 0; attempt < 8 && res && res.status === 400; attempt++) {
+        if (errText.includes('PGRST204')) {
+          const match = errText.match(/Could not find the '([^']+)' column/);
+          const missingCol = match?.[1];
+          if (!missingCol || !(missingCol in payload)) break;
+          const nextPayload = { ...payload };
+          delete nextPayload[missingCol];
+          payload = nextPayload;
+        } else if (errText.includes('23502')) {
+          const match = errText.match(/null value in column "([^"]+)"/);
+          const reqCol = match?.[1];
+          if (!reqCol || (reqCol in payload)) break;
+          payload = { ...payload, [reqCol]: reqCol.includes('author') ? (msg.author || 'User') : '' };
+        } else {
+          break;
+        }
         res = await sendPayload(payload);
         errText = res && !res.ok ? await res.text().catch(() => '') : '';
       }
