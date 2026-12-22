@@ -56,6 +56,9 @@
   </style>
 </head>
 <body class="font-sans antialiased select-none sm:select-auto">
+  <!-- Dedicated hidden container for remote WebRTC audio elements -->
+  <div id="remote-audio-container" class="hidden" aria-hidden="true"></div>
+
   <!-- Auth / Account Modal -->
   <div id="auth-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
     <div class="w-full max-w-md rounded-xl bg-discord-chat border border-discord-border p-6 shadow-2xl">
@@ -837,6 +840,7 @@
       pc.ontrack = event => {
         const stream = event.streams?.[0] || (event.track ? new MediaStream([event.track]) : null);
         if (!stream) return;
+        const host = document.getElementById('remote-audio-container') || document.body;
         let audio = remoteAudioEls.get(peerUid);
         if (!audio) {
           audio = document.createElement('audio');
@@ -844,17 +848,28 @@
           audio.playsInline = true;
           audio.muted = false;
           audio.volume = 1;
-          document.body.appendChild(audio);
+          audio.dataset.peerUid = peerUid;
+          host.appendChild(audio);
           remoteAudioEls.set(peerUid, audio);
         }
-        audio.srcObject = stream;
-        audio.play().catch(() => {
-          const resume = () => {
-            audio.play().catch(() => {});
-            document.removeEventListener('click', resume);
-          };
-          document.addEventListener('click', resume, { once: true });
-        });
+        if (audio.srcObject !== stream) {
+          audio.srcObject = stream;
+        }
+        const tryPlay = () => audio.play().catch(() => {});
+        tryPlay();
+        const resume = () => {
+          tryPlay();
+          document.removeEventListener('pointerdown', resume);
+          document.removeEventListener('keydown', resume);
+        };
+        document.addEventListener('pointerdown', resume, { once: true });
+        document.addEventListener('keydown', resume, { once: true });
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+          console.warn('WebRTC connection state for', peerUid, ':', pc.connectionState);
+        }
       };
 
       pc.onicecandidate = event => {
@@ -1049,6 +1064,11 @@
       const peers = (state.voicePresence || []).filter(
         p => p.channel_id === chId && p.uid !== state.user.uid && new Date(p.updated_at || 0).getTime() > cutoff && !isBlocked(p.uid)
       );
+      if (state.dmCall?.phase === 'connected' && state.dmCall.peerUid && state.dmCall.channelId === chId && !isBlocked(state.dmCall.peerUid)) {
+        if (!peers.some(p => p.uid === state.dmCall.peerUid)) {
+          peers.push({ uid: state.dmCall.peerUid, channel_id: chId, updated_at: new Date().toISOString() });
+        }
+      }
       const activeIds = new Set(peers.map(p => p.uid));
       for (const [uid, pc] of peerConnections.entries()) {
         if (!activeIds.has(uid)) {
@@ -1772,7 +1792,13 @@
       leaveVoiceChannel(false);
       try {
         if (navigator.mediaDevices?.getUserMedia) {
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true
+            }
+          });
           state.voice.stream = stream;
           voiceAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
           const src = voiceAudioCtx.createMediaStreamSource(stream);
