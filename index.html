@@ -174,6 +174,9 @@
         </div>
 
         <div class="flex items-center gap-2 shrink-0">
+          <button id="header-invite-btn" title="Send Server Invite to this Chat" class="hidden px-2.5 py-1 rounded bg-discord-brand/25 hover:bg-discord-brand text-indigo-200 hover:text-white text-xs font-semibold">
+            Invite
+          </button>
           <input id="search-input" type="search" placeholder="Search"
             class="w-28 sm:w-44 rounded bg-discord-rail border border-discord-border px-2.5 py-1 text-xs text-white placeholder-discord-muted focus:outline-none focus:border-discord-brand" />
           <button id="toggle-members-btn" class="px-2.5 py-1 rounded bg-discord-sidebar hover:bg-discord-hover text-xs font-semibold text-white">
@@ -362,6 +365,17 @@
         <h3 class="text-lg font-bold text-white">Server Settings</h3>
         <button type="button" data-close-modal="settings-modal" class="text-discord-muted hover:text-white">✕</button>
       </div>
+      <div class="flex items-center gap-4 p-3 rounded-lg bg-discord-rail border border-discord-border">
+        <div id="settings-server-icon-preview" class="w-14 h-14 rounded-2xl bg-discord-brand flex items-center justify-center font-bold text-lg text-white overflow-hidden shrink-0"></div>
+        <div class="space-y-1.5">
+          <div class="text-xs font-bold uppercase tracking-wider text-discord-muted">Server Icon</div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="upload-server-icon-btn" class="px-3 py-1 rounded bg-discord-brand hover:bg-discord-brandHover text-white text-xs font-semibold">Upload Icon</button>
+            <button type="button" id="reset-server-icon-btn" class="px-3 py-1 rounded bg-discord-sidebar hover:bg-discord-hover text-discord-muted hover:text-white text-xs font-semibold">Reset</button>
+          </div>
+          <input id="server-icon-file-input" type="file" accept="image/*" class="hidden" />
+        </div>
+      </div>
       <form id="add-channel-form" class="flex gap-2">
         <input id="new-channel-name" type="text" required placeholder="new-channel"
           class="flex-1 rounded-lg bg-discord-rail border border-discord-border px-3 py-2 text-sm text-white" />
@@ -456,6 +470,20 @@
     </div>
   </div>
 
+  <!-- Custom Confirmation Modal -->
+  <div id="confirm-modal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black/80 p-4">
+    <div class="w-full max-w-sm rounded-xl bg-discord-chat border border-discord-border p-5 space-y-4 shadow-2xl">
+      <div>
+        <h3 id="confirm-title" class="text-base font-bold text-white">Confirm Action</h3>
+        <p id="confirm-message" class="text-xs text-discord-muted mt-1.5 leading-relaxed"></p>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-discord-border">
+        <button type="button" id="confirm-cancel-btn" class="px-3.5 py-1.5 rounded bg-discord-sidebar hover:bg-discord-hover text-xs font-semibold text-white">Cancel</button>
+        <button type="button" id="confirm-ok-btn" class="px-4 py-1.5 rounded bg-discord-red hover:bg-red-600 text-xs font-semibold text-white">Confirm</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div id="toast" class="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2 rounded-lg bg-discord-rail border border-discord-border text-xs font-medium text-white shadow-xl"></div>
 
@@ -490,6 +518,8 @@
     let draftPfpDataUrl = null;
     let voiceAudioCtx = null;
     let inviteTargetUid = null;
+    let inviteMode = 'dm';
+    let confirmActionCallback = null;
     let rtcPeers = new Map();
     let seenSignalIds = new Set();
     let rtcPollTimer = null;
@@ -519,6 +549,7 @@
       messages: [],
       friendRequests: [],
       friends: {},
+      blocked: {},
       voicePresence: [],
       replyTo: null,
       pendingAttachments: [],
@@ -1015,6 +1046,7 @@
           messages: serializableMessages,
           friendRequests: state.friendRequests || [],
           friends: state.friends || {},
+          blocked: state.blocked || {},
           activeServerId: state.activeServerId,
           activeChannelId: state.activeChannelId,
           activeDmUid: state.activeDmUid,
@@ -1036,6 +1068,7 @@
           if (Array.isArray(parsed.messages)) state.messages = parsed.messages;
           if (Array.isArray(parsed.friendRequests)) state.friendRequests = parsed.friendRequests;
           if (parsed.friends && typeof parsed.friends === 'object') state.friends = parsed.friends;
+          if (parsed.blocked && typeof parsed.blocked === 'object') state.blocked = parsed.blocked;
           if (parsed.activeServerId !== undefined) state.activeServerId = parsed.activeServerId;
           if (parsed.activeChannelId) state.activeChannelId = parsed.activeChannelId;
           if (parsed.activeDmUid !== undefined) state.activeDmUid = parsed.activeDmUid;
@@ -1188,6 +1221,52 @@
       el.classList.remove('flex');
     }
 
+    function openConfirmModal(title, message, okLabel, onConfirm) {
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-message').textContent = message;
+      document.getElementById('confirm-ok-btn').textContent = okLabel || 'Confirm';
+      confirmActionCallback = onConfirm;
+      openModal('confirm-modal');
+    }
+
+    function getBlockedList(uid = state.user?.uid) {
+      if (!uid) return [];
+      return Array.isArray(state.blocked?.[uid]) ? state.blocked[uid] : [];
+    }
+
+    function isBlockedUser(uid) {
+      return getBlockedList().includes(uid);
+    }
+
+    function renderServerIconHtml(srv, sizeClass = 'w-12 h-12 rounded-2xl text-sm') {
+      if (srv?.iconUrl) {
+        return `<img src="${escapeHtml(srv.iconUrl)}" alt="${escapeHtml(srv.name)}" class="${sizeClass} object-cover" />`;
+      }
+      return escapeHtml((srv?.name || 'SV').slice(0, 2).toUpperCase());
+    }
+
+    function encodeServerInvite(srv) {
+      const payload = {
+        id: srv.id,
+        name: srv.name,
+        iconUrl: srv.iconUrl || null,
+        ownerId: srv.ownerId || null,
+        channels: srv.channels || [{ id: 'ch-' + Date.now(), name: 'general', type: 'text', topic: '' }]
+      };
+      return `[[SERVER_INVITE:${JSON.stringify(payload)}]]`;
+    }
+
+    function parseServerInvite(text) {
+      if (typeof text !== 'string') return null;
+      const m = text.match(/^\[\[SERVER_INVITE:([\s\S]+)\]\]$/);
+      if (!m) return null;
+      try {
+        const obj = JSON.parse(m[1]);
+        if (obj && obj.id && obj.name) return obj;
+      } catch (_) {}
+      return null;
+    }
+
     function hideContextMenu() {
       document.getElementById('message-context-menu').classList.add('hidden');
       contextMenuMessageId = null;
@@ -1287,8 +1366,8 @@
         const active = state.activeServerId === srv.id;
         const btn = document.createElement('button');
         btn.title = srv.name;
-        btn.className = `w-12 h-12 rounded-2xl flex items-center justify-center font-bold text-sm transition-all shrink-0 ${active ? 'bg-discord-brand text-white' : 'bg-discord-sidebar text-discord-muted hover:bg-discord-brand hover:text-white'}`;
-        btn.textContent = srv.name.slice(0, 2).toUpperCase();
+        btn.className = `w-12 h-12 rounded-2xl overflow-hidden flex items-center justify-center font-bold text-sm transition-all shrink-0 ${active ? 'bg-discord-brand text-white ring-2 ring-white/80' : 'bg-discord-sidebar text-discord-muted hover:bg-discord-brand hover:text-white'}`;
+        btn.innerHTML = renderServerIconHtml(srv, 'w-full h-full');
         btn.onclick = () => {
           state.activeServerId = srv.id;
           const firstText = srv.channels.find(c => c.type === 'text') || srv.channels[0];
@@ -1650,6 +1729,7 @@
       const q = state.search.trim().toLowerCase();
       const list = state.messages.filter(m =>
         m.scope === scope &&
+        !isBlockedUser(m.authorId) &&
         (!q || (m.text || '').toLowerCase().includes(q) || (m.author || '').toLowerCase().includes(q))
       );
 
@@ -1686,6 +1766,24 @@
           ? `<img src="${escapeHtml(authorObj.avatarUrl)}" alt="" class="w-full h-full object-cover" />`
           : escapeHtml((msg.author || 'U')[0].toUpperCase());
 
+        const inviteObj = parseServerInvite(msg.text || '');
+        const alreadyJoined = inviteObj && state.servers.some(s => s.id === inviteObj.id);
+        const messageBodyHtml = inviteObj
+          ? `
+            <div class="mt-1.5 max-w-xs rounded-xl bg-discord-rail border border-discord-border p-3 flex items-center gap-3 shadow-lg">
+              <div class="w-12 h-12 rounded-2xl bg-discord-brand flex items-center justify-center font-bold text-white overflow-hidden shrink-0">
+                ${inviteObj.iconUrl ? `<img src="${escapeHtml(inviteObj.iconUrl)}" alt="" class="w-full h-full object-cover" />` : escapeHtml((inviteObj.name || 'SV').slice(0, 2).toUpperCase())}
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-discord-muted">Server Invite</div>
+                <div class="text-sm font-bold text-white truncate">${escapeHtml(inviteObj.name)}</div>
+              </div>
+              <button type="button" data-join-invite="${escapeHtml(msg.id)}" class="px-3.5 py-1.5 rounded-lg ${alreadyJoined ? 'bg-discord-sidebar hover:bg-discord-hover text-white' : 'bg-discord-green hover:bg-emerald-500 text-white'} text-xs font-semibold shrink-0">
+                ${alreadyJoined ? 'Open' : 'Join'}
+              </button>
+            </div>`
+          : (msg.text ? `<div class="text-sm ${msg.syncFailed ? 'text-red-400 font-medium' : 'text-discord-text'} break-words whitespace-pre-wrap mt-0.5">${formatMessageText(msg.text)}</div>` : '');
+
         row.innerHTML = `
           <div class="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm shrink-0 cursor-pointer overflow-hidden ${STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online}" style="background:${authorObj?.color || msg.color || '#5865f2'}" data-profile-uid="${escapeHtml(msg.authorId)}">${avContent}</div>
           <div class="flex-1 min-w-0">
@@ -1696,7 +1794,7 @@
               <span class="text-[11px] text-discord-muted shrink-0 whitespace-nowrap">${escapeHtml(msg.time)}</span>
               ${msg.edited ? '<span class="text-[10px] text-discord-muted shrink-0">(edited)</span>' : ''}
             </div>
-            ${msg.text ? `<div class="text-sm ${msg.syncFailed ? 'text-red-400 font-medium' : 'text-discord-text'} break-words whitespace-pre-wrap mt-0.5">${formatMessageText(msg.text)}</div>` : ''}
+            ${messageBodyHtml}
             ${msg.syncFailed ? `<div class="text-[11px] text-red-400 mt-0.5">Failed to sync — <button type="button" data-retry-sync="${escapeHtml(msg.id)}" class="underline hover:text-red-300">Retry</button></div>` : ''}
             ${attsHtml ? `<div class="mt-2 flex flex-col gap-2">${attsHtml}</div>` : ''}
             ${rxHtml ? `<div class="mt-1.5 flex flex-wrap items-center gap-1.5">${rxHtml}</div>` : ''}
@@ -1733,6 +1831,32 @@
         };
       });
       container.querySelectorAll('[data-profile-uid]').forEach(el => el.onclick = () => openProfileModal(el.dataset.profileUid));
+      container.querySelectorAll('[data-join-invite]').forEach(btn => {
+        btn.onclick = () => {
+          const msg = state.messages.find(m => m.id === btn.dataset.joinInvite);
+          const inv = msg ? parseServerInvite(msg.text || '') : null;
+          if (!inv) return;
+          let srv = state.servers.find(s => s.id === inv.id);
+          if (!srv) {
+            srv = {
+              id: inv.id,
+              name: inv.name,
+              iconUrl: inv.iconUrl || null,
+              ownerId: inv.ownerId || msg.authorId || null,
+              roles: [],
+              channels: Array.isArray(inv.channels) && inv.channels.length
+                ? inv.channels
+                : [{ id: 'ch-' + Date.now(), name: 'general', type: 'text', topic: '' }]
+            };
+            state.servers.push(srv);
+            showToast(`Joined "${srv.name}"!`);
+          }
+          state.activeServerId = srv.id;
+          state.activeChannelId = (srv.channels.find(c => c.type === 'text') || srv.channels[0])?.id || '';
+          savePersistedState();
+          renderAll();
+        };
+      });
       container.querySelectorAll('[data-dock-media]').forEach(btn => {
         btn.onclick = () => dockPersistentMedia(btn.dataset.dockMedia, btn.dataset.dockName, btn.dataset.dockType);
       });
@@ -1816,8 +1940,10 @@
       const topicEl = document.getElementById('current-topic');
       const input = document.getElementById('message-input');
       const attachBtn = document.getElementById('attach-btn');
+      const headerInviteBtn = document.getElementById('header-invite-btn');
 
       if (!srv) {
+        headerInviteBtn.classList.add('hidden');
         const partner = getUserByUid(state.activeDmUid);
         const partnerLabel = partner ? getUserLabel(partner) : 'Direct Messages';
         prefix.textContent = '@';
@@ -1826,6 +1952,7 @@
         input.placeholder = `Message @${partner?.username || 'user'}`;
         attachBtn.title = 'Attach files (up to 34 MB each; 90-day retention)';
       } else {
+        headerInviteBtn.classList.remove('hidden');
         const ch = srv.channels.find(c => c.id === state.activeChannelId) || srv.channels[0];
         const capMb = ch?.name === 'media-lab' ? 24 : 34;
         prefix.textContent = ch?.type === 'voice' ? '🔊' : '#';
@@ -1917,6 +2044,7 @@
       const target = getUserByUid(friendUid);
       if (!target) return showToast('User not found.');
       if (!state.servers.length) return showToast('No servers available.');
+      inviteMode = 'dm';
       inviteTargetUid = friendUid;
       document.getElementById('invite-target-label').textContent =
         `Choose a server to invite ${getUserLabel(target)} (@${target.username}) to:`;
@@ -1926,8 +2054,28 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'w-full flex items-center justify-between px-3 py-2 rounded-lg bg-discord-rail hover:bg-discord-brand text-left text-xs font-semibold text-white transition-colors';
-        btn.innerHTML = `<span class="truncate">${escapeHtml(srv.name)}</span><span class="text-[10px] opacity-80">Invite</span>`;
+        btn.innerHTML = `<span class="flex items-center gap-2 min-w-0"><span class="w-6 h-6 rounded-lg bg-discord-brand flex items-center justify-center text-[10px] font-bold overflow-hidden shrink-0">${renderServerIconHtml(srv, 'w-full h-full')}</span><span class="truncate">${escapeHtml(srv.name)}</span></span><span class="text-[10px] opacity-80">Invite</span>`;
         btn.onclick = () => sendServerInviteMessage(friendUid, srv);
+        host.appendChild(btn);
+      });
+      openModal('invite-server-modal');
+    }
+
+    function openChannelInviteModal() {
+      if (!state.user) return;
+      if (!state.servers.length) return showToast('No servers available.');
+      inviteMode = 'channel';
+      inviteTargetUid = null;
+      document.getElementById('invite-target-label').textContent =
+        'Choose a server invite banner to post in this chat:';
+      const host = document.getElementById('invite-server-list');
+      host.innerHTML = '';
+      state.servers.forEach(srv => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'w-full flex items-center justify-between px-3 py-2 rounded-lg bg-discord-rail hover:bg-discord-brand text-left text-xs font-semibold text-white transition-colors';
+        btn.innerHTML = `<span class="flex items-center gap-2 min-w-0"><span class="w-6 h-6 rounded-lg bg-discord-brand flex items-center justify-center text-[10px] font-bold overflow-hidden shrink-0">${renderServerIconHtml(srv, 'w-full h-full')}</span><span class="truncate">${escapeHtml(srv.name)}</span></span><span class="text-[10px] opacity-80">Send</span>`;
+        btn.onclick = () => sendServerInviteMessage(null, srv);
         host.appendChild(btn);
       });
       openModal('invite-server-modal');
@@ -1935,29 +2083,86 @@
 
     async function sendServerInviteMessage(friendUid, srv) {
       if (!state.user || !srv) return;
-      const pair = [state.user.uid, friendUid].sort().join('_');
+      const scope = inviteMode === 'channel'
+        ? getCurrentScope()
+        : `dm:${[state.user.uid, friendUid].sort().join('_')}`;
       const now = Date.now();
       const msg = {
         id: 'm-' + now + '-' + Math.random().toString(36).slice(2, 6),
-        scope: `dm:${pair}`,
+        scope,
         authorId: state.user.uid,
         author: getUserLabel(state.user),
         color: state.user.color,
         createdAt: now,
         time: new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        text: `Invited you to join **${srv.name}**! Click the server icon on the left rail to jump in.`,
+        text: encodeServerInvite(srv),
         replyTo: null,
         attachments: [],
         reactions: {}
       };
       state.messages.push(msg);
-      state.activeServerId = null;
-      state.activeDmUid = friendUid;
+      if (inviteMode !== 'channel') {
+        state.activeServerId = null;
+        state.activeDmUid = friendUid;
+      }
       closeModal('invite-server-modal');
       savePersistedState();
       renderAll();
       await syncMessageToSupabase(msg);
-      showToast(`Invited to ${srv.name}.`);
+      showToast(`Sent invite banner for ${srv.name}.`);
+    }
+
+    function unfriendUser(targetUid) {
+      const target = getUserByUid(targetUid);
+      const label = target ? getUserLabel(target) : targetUid;
+      openConfirmModal(
+        'Unfriend User',
+        `Are you sure you want to remove ${label} from your friends list?`,
+        'Unfriend',
+        async () => {
+          const toDelete = (state.friendRequests || []).filter(
+            r => (r.fromUid === state.user?.uid && r.toUid === targetUid) || (r.fromUid === targetUid && r.toUid === state.user?.uid)
+          );
+          state.friendRequests = (state.friendRequests || []).filter(r => !toDelete.includes(r));
+          rebuildFriendsFromLinks();
+          savePersistedState();
+          for (const link of toDelete) await deleteFriendLinkFromSupabase(link.id);
+          renderAll();
+          showToast(`Removed ${label} from friends.`);
+        }
+      );
+    }
+
+    function toggleBlockUser(targetUid) {
+      if (!state.user) return;
+      const target = getUserByUid(targetUid);
+      const label = target ? getUserLabel(target) : targetUid;
+      const already = isBlockedUser(targetUid);
+      openConfirmModal(
+        already ? 'Unblock User' : 'Block User',
+        already
+          ? `Unblock ${label}? You will see their messages again.`
+          : `Block ${label}? You will no longer see their messages, and they will be removed from your friends list.`,
+        already ? 'Unblock' : 'Block',
+        async () => {
+          const cur = getBlockedList();
+          if (already) {
+            state.blocked[state.user.uid] = cur.filter(id => id !== targetUid);
+            showToast(`Unblocked ${label}.`);
+          } else {
+            state.blocked[state.user.uid] = Array.from(new Set([...cur, targetUid]));
+            const toDelete = (state.friendRequests || []).filter(
+              r => (r.fromUid === state.user.uid && r.toUid === targetUid) || (r.fromUid === targetUid && r.toUid === state.user.uid)
+            );
+            state.friendRequests = (state.friendRequests || []).filter(r => !toDelete.includes(r));
+            rebuildFriendsFromLinks();
+            for (const link of toDelete) await deleteFriendLinkFromSupabase(link.id);
+            showToast(`Blocked ${label}.`);
+          }
+          savePersistedState();
+          renderAll();
+        }
+      );
     }
 
     function openProfileModal(uid) {
@@ -2009,7 +2214,20 @@
           invBtn.textContent = 'Invite to Server';
           invBtn.onclick = () => { closeModal('profile-modal'); inviteFriendToServer(u.uid); };
           actions.appendChild(invBtn);
+
+          const unfriendBtn = document.createElement('button');
+          unfriendBtn.className = 'px-3 py-1.5 rounded bg-discord-sidebar border border-discord-border hover:bg-discord-red/30 text-red-300 text-xs font-semibold';
+          unfriendBtn.textContent = 'Unfriend';
+          unfriendBtn.onclick = () => { closeModal('profile-modal'); unfriendUser(u.uid); };
+          actions.appendChild(unfriendBtn);
         }
+
+        const blockBtn = document.createElement('button');
+        const blocked = isBlockedUser(u.uid);
+        blockBtn.className = 'px-3 py-1.5 rounded bg-discord-red/20 border border-discord-red/50 hover:bg-discord-red text-red-200 hover:text-white text-xs font-semibold';
+        blockBtn.textContent = blocked ? 'Unblock' : 'Block';
+        blockBtn.onclick = () => { closeModal('profile-modal'); toggleBlockUser(u.uid); };
+        actions.appendChild(blockBtn);
       }
       openModal('profile-modal');
     }
@@ -2296,6 +2514,8 @@
     document.getElementById('sidebar-header').onclick = () => {
       const srv = getActiveServer();
       if (!srv || (srv.ownerId !== state.user?.uid && !isVerifiedOwnerSync(state.user))) return;
+      const iconPrev = document.getElementById('settings-server-icon-preview');
+      if (iconPrev) iconPrev.innerHTML = renderServerIconHtml(srv, 'w-full h-full');
       const chHost = document.getElementById('settings-channel-list');
       chHost.innerHTML = '';
       srv.channels.forEach(ch => {
@@ -2303,11 +2523,21 @@
         div.className = 'flex items-center justify-between px-3 py-1.5 rounded bg-discord-rail text-xs';
         div.innerHTML = `<span>${ch.type === 'voice' ? '🔊' : '#'} ${escapeHtml(ch.name)}</span><button type="button" class="text-discord-red font-semibold">Delete</button>`;
         div.querySelector('button').onclick = () => {
-          srv.channels = srv.channels.filter(c => c.id !== ch.id);
-          if (state.activeChannelId === ch.id) state.activeChannelId = srv.channels[0]?.id || '';
-          savePersistedState();
-          renderSidebar();
-          document.getElementById('sidebar-header').click();
+          openConfirmModal(
+            'Delete Channel',
+            `Are you sure you want to delete ${ch.type === 'voice' ? 'voice' : 'text'} channel "${ch.name}"?`,
+            'Delete Channel',
+            () => {
+              srv.channels = srv.channels.filter(c => c.id !== ch.id);
+              if (state.activeChannelId === ch.id) state.activeChannelId = srv.channels[0]?.id || '';
+              savePersistedState();
+              renderSidebar();
+              renderHeader();
+              renderMessages();
+              document.getElementById('sidebar-header').click();
+              showToast(`Deleted channel "${ch.name}".`);
+            }
+          );
         };
         chHost.appendChild(div);
       });
@@ -2348,18 +2578,80 @@
       if (srv.ownerId !== state.user?.uid && !isVerifiedOwnerSync(state.user)) {
         return showToast('Only the server owner can delete this server.');
       }
-      state.servers = state.servers.filter(s => s.id !== srv.id);
-      if (!state.servers.length) {
-        state.activeServerId = null;
-      } else {
-        const next = state.servers[0];
-        state.activeServerId = next.id;
-        state.activeChannelId = next.channels[0]?.id || '';
+      openConfirmModal(
+        'Delete Server',
+        `Are you sure you want to permanently delete "${srv.name}"? This cannot be undone.`,
+        'Delete Server',
+        () => {
+          state.servers = state.servers.filter(s => s.id !== srv.id);
+          if (!state.servers.length) {
+            state.activeServerId = null;
+          } else {
+            const next = state.servers[0];
+            state.activeServerId = next.id;
+            state.activeChannelId = next.channels[0]?.id || '';
+          }
+          closeModal('settings-modal');
+          savePersistedState();
+          renderAll();
+          showToast(`Deleted server "${srv.name}".`);
+        }
+      );
+    };
+
+    document.getElementById('header-invite-btn').onclick = openChannelInviteModal;
+
+    document.getElementById('upload-server-icon-btn').onclick = () => document.getElementById('server-icon-file-input').click();
+    document.getElementById('server-icon-file-input').onchange = e => {
+      const srv = getActiveServer();
+      const file = e.target.files?.[0];
+      if (!srv || !file) return;
+      if (file.size > MAX_PFP_BYTES) {
+        e.target.value = '';
+        return showToast('Server icon must be 3 MB or smaller.');
       }
-      closeModal('settings-modal');
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const img = new Image();
+        img.onload = () => {
+          const scale = Math.min(1, 256 / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          srv.iconUrl = canvas.toDataURL('image/webp', 0.88);
+          const prev = document.getElementById('settings-server-icon-preview');
+          if (prev) prev.innerHTML = renderServerIconHtml(srv, 'w-full h-full');
+          savePersistedState();
+          renderServers();
+          showToast('Server icon updated.');
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+      e.target.value = '';
+    };
+
+    document.getElementById('reset-server-icon-btn').onclick = () => {
+      const srv = getActiveServer();
+      if (!srv) return;
+      srv.iconUrl = null;
+      const prev = document.getElementById('settings-server-icon-preview');
+      if (prev) prev.innerHTML = renderServerIconHtml(srv, 'w-full h-full');
       savePersistedState();
-      renderAll();
-      showToast(`Deleted server "${srv.name}".`);
+      renderServers();
+      showToast('Server icon reset.');
+    };
+
+    document.getElementById('confirm-cancel-btn').onclick = () => {
+      confirmActionCallback = null;
+      closeModal('confirm-modal');
+    };
+    document.getElementById('confirm-ok-btn').onclick = async () => {
+      const fn = confirmActionCallback;
+      confirmActionCallback = null;
+      closeModal('confirm-modal');
+      if (typeof fn === 'function') await fn();
     };
 
     document.getElementById('export-data-btn').onclick = () => {
@@ -2518,14 +2810,14 @@
       btn.onclick = () => closeModal(btn.dataset.closeModal);
     });
 
-    ['server-modal', 'settings-modal', 'profile-modal', 'self-profile-modal', 'user-settings-modal', 'edit-modal', 'storage-alert-modal', 'invite-server-modal'].forEach(id => {
+    ['server-modal', 'settings-modal', 'profile-modal', 'self-profile-modal', 'user-settings-modal', 'edit-modal', 'storage-alert-modal', 'invite-server-modal', 'confirm-modal'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.addEventListener('click', e => { if (e.target === el) closeModal(id); });
     });
 
     window.addEventListener('keydown', e => {
       if (e.key === 'Escape') {
-        ['server-modal', 'settings-modal', 'profile-modal', 'self-profile-modal', 'user-settings-modal', 'edit-modal', 'storage-alert-modal', 'invite-server-modal'].forEach(closeModal);
+        ['server-modal', 'settings-modal', 'profile-modal', 'self-profile-modal', 'user-settings-modal', 'edit-modal', 'storage-alert-modal', 'invite-server-modal', 'confirm-modal'].forEach(closeModal);
         hideContextMenu();
         setMobileChannelsDrawer(false);
         setMemberSidebar(false);
