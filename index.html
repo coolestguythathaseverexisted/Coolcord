@@ -990,11 +990,28 @@ const CUSTOM_ICE_SERVERS = [
       };
 
       pc.onicecandidate = event => {
-        if (event.candidate) {
+                if (event.candidate) {
           if (event.candidate.type === 'relay') sawRelayCandidate = true;
           sendVoiceSignal(peerUid, channelId, 'candidate', event.candidate.toJSON());
         }
       };
+
+      if (state.voice.stream) {
+        const senders = pc.getSenders();
+        for (const track of state.voice.stream.getAudioTracks()) {
+          if (!senders.some(s => s.track && s.track.id === track.id)) {
+            try { pc.addTrack(track, state.voice.stream); } catch (_) {}
+          }
+        }
+      }
+
+      if (isCaller) {
+        const offer = await pc.createOffer({ offerToReceiveAudio: true });
+        await pc.setLocalDescription(offer);
+        await sendVoiceSignal(peerUid, channelId, 'offer', offer);
+      }
+      return pc;
+      }
 
       if (isCaller) {
         const offer = await pc.createOffer({ offerToReceiveAudio: true });
