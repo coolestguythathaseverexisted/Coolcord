@@ -697,11 +697,15 @@
     let pendingConfirmCallback = null;
     let voiceHeartbeatTimer = null;
     let voiceSignalPollTimer = null;
+    let lastMediaUserGestureAt = 0;
+    let mediaAutoplayRetryTimer = null;
+    let activeMediaState = { url: null, name: 'Media', type: 'audio', paused: true, currentTime: 0 };
     const peerConnections = new Map();
     const remoteAudioEls = new Map();
     const processedSignalIds = new Set();
     const pendingIceCandidates = new Map();
     const voiceJoinOrder = new Map();
+    const negotiatingPeers = new Set();
     let voiceSyncInFlight = false;
     let emojiPickerCallback = null;
     let voiceStageOpen = false;
@@ -1075,9 +1079,14 @@
       }
 
       if (isCaller) {
-        const offer = await pc.createOffer({ offerToReceiveAudio: true });
-        await pc.setLocalDescription(offer);
-        await sendVoiceSignal(peerUid, channelId, 'offer', offer);
+        negotiatingPeers.add(peerUid);
+        try {
+          const offer = await pc.createOffer({ offerToReceiveAudio: true });
+          await pc.setLocalDescription(offer);
+          await sendVoiceSignal(peerUid, channelId, 'offer', offer);
+        } finally {
+          negotiatingPeers.delete(peerUid);
+        }
       }
       return pc;
     }
@@ -1253,6 +1262,33 @@
     function isGifUrl(text) {
       return /^https?:\/\/\S+\.(?:gif)(?:\?\S*)?$/i.test(String(text || '').trim());
     }
+    function buildAttachmentHtml(att) {
+      if (!att || typeof att !== 'object') return '';
+      const name = escapeHtml(att.name || 'Attachment');
+      const mime = String(att.mime || '').toLowerCase();
+      const ext = (att.name || '').split('.').pop().toLowerCase();
+      const url = att.url ? escapeHtml(att.url) : '';
+
+      if (mime.startsWith('image/') || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext)) {
+        if (!url) return `<div class="rounded-lg bg-discord-rail border border-discord-border px-3 py-2 text-xs text-discord-muted">Image unavailable: ${name}</div>`;
+        return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="block max-w-sm"><img src="${url}" alt="${name}" loading="lazy" class="max-h-72 rounded-lg border border-discord-border object-contain bg-black/30" /></a>`;
+      }
+      if (mime.startsWith('video/') || ['mp4', 'webm', 'mov', 'ogv'].includes(ext)) {
+        if (!url) return `<div class="rounded-lg bg-discord-rail border border-discord-border px-3 py-2 text-xs text-discord-muted">Video unavailable: ${name}</div>`;
+        return `<video src="${url}" controls playsinline preload="metadata" data-dock-media="${url}" data-dock-name="${name}" data-dock-type="video" class="max-w-sm max-h-72 rounded-lg border border-discord-border bg-black"></video>`;
+      }
+      if (mime.startsWith('audio/') || ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'].includes(ext)) {
+        if (!url) return `<div class="rounded-lg bg-discord-rail border border-discord-border px-3 py-2 text-xs text-discord-muted">Audio unavailable: ${name}</div>`;
+        return `<div class="flex items-center gap-2 rounded-lg bg-discord-rail border border-discord-border px-3 py-2 max-w-md"><span class="text-xs font-semibold text-white truncate">${name}</span><audio src="${url}" controls preload="metadata" data-dock-media="${url}" data-dock-name="${name}" data-dock-type="audio" class="h-8 flex-1 min-w-[180px]"></audio></div>`;
+      }
+      if (TEXT_EXTS.has(ext) && typeof att.textContent === 'string') {
+        return `<pre class="rounded-lg bg-discord-rail border border-discord-border p-3 text-xs text-discord-text overflow-x-auto max-h-60 max-w-xl"><code>${escapeHtml(att.textContent)}</code></pre>`;
+      }
+      if (url) {
+        return `<a href="${url}" download="${name}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 rounded-lg bg-discord-rail hover:bg-discord-hover border border-discord-border px-3 py-2 text-xs font-medium text-indigo-300 max-w-sm"><span class="truncate">${name}</span></a>`;
+      }
+      return `<div class="rounded-lg bg-discord-rail border border-discord-border px-3 py-2 text-xs text-discord-muted">${name}</div>`;
+    }
     function formatMessageText(text) {
       return escapeHtml(text).replace(/@([A-Za-z0-9_.-]+)/g, '<button type="button" data-mention-profile="$1" class="px-1 rounded bg-discord-brand/25 text-indigo-200 font-medium hover:underline">@$1</button>');
     }
@@ -1383,6 +1419,7 @@
                 ${unread.pings ? `<span class="px-1.5 rounded-full bg-discord-red text-white text-[10px]">${unread.pings > 99 ? '99+' : unread.pings}</span>` : ''}
               </button>
               <button type="button" class="px-1.5 py-0.5 rounded bg-discord-brand/25 text-indigo-200 text-[10px] font-semibold shrink-0">Invite</button>`;
+            renderAvatarContent(row.querySelector('[data-open-pf]'), u, labelText);
             row.querySelector('[data-open-pf]').onclick = () => openProfileModal(u.uid);
             row.querySelector('[data-open-dm]').onclick = () => {
               state.activeDmUid = u.uid;
@@ -1503,6 +1540,13 @@
             const pc = await createPeerConnection(sig.from_uid, chId, false);
             try {
               if (sig.kind === 'offer') {
+                if (pc.signalingState === 'have-local-offer' && state.user.uid < sig.from_uid) {
+                  await sbFetch(`voice_signals?id=eq.${encodeURIComponent(sig.id)}`, { method: 'DELETE' });
+                  continue;
+                }
+                if (pc.signalingState === 'have-local-offer') {
+                  await pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
+                }
                 await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
                 await flushPendingIceCandidates(sig.from_uid, pc);
                 const answer = await pc.createAnswer();
@@ -1526,14 +1570,51 @@
         if (!chId) return;
         const cutoff = Date.now() - 25000;
         const peers = (state.voicePresence || []).filter(p => p.channel_id === chId && p.uid !== state.user.uid && new Date(p.updated_at || 0).getTime() > cutoff && !isBlocked(p.uid));
+        const activePeerIds = new Set(peers.map(p => p.uid));
+        for (const existingPeerUid of Array.from(peerConnections.keys())) {
+          if (!activePeerIds.has(existingPeerUid)) cleanupPeerConnection(existingPeerUid);
+        }
         for (const p of peers) {
           if (!voiceJoinOrder.has(p.uid)) voiceJoinOrder.set(p.uid, Date.now());
-          if (!peerConnections.has(p.uid) && state.user.uid < p.uid) await createPeerConnection(p.uid, chId, true);
+          const existingPc = peerConnections.get(p.uid);
+          const needsReconnect = !existingPc || existingPc.connectionState === 'failed' || existingPc.connectionState === 'closed';
+          if (needsReconnect && !negotiatingPeers.has(p.uid) && state.user.uid < p.uid) {
+            if (existingPc) cleanupPeerConnection(p.uid);
+            await createPeerConnection(p.uid, chId, true);
+          }
         }
       } finally { voiceSyncInFlight = false; }
     }
 
+    function stopVoiceHeartbeat() {
+      if (voiceHeartbeatTimer) { clearInterval(voiceHeartbeatTimer); voiceHeartbeatTimer = null; }
+      if (voiceSignalPollTimer) { clearInterval(voiceSignalPollTimer); voiceSignalPollTimer = null; }
+    }
+
+    function leaveVoiceChannel(syncRemote = true) {
+      stopVoiceHeartbeat();
+      closePeerConnections();
+      if (state.voice.stream) {
+        try { state.voice.stream.getTracks().forEach(t => t.stop()); } catch (_) {}
+      }
+      if (voiceAudioCtx) {
+        try { voiceAudioCtx.close(); } catch (_) {}
+        voiceAudioCtx = null;
+      }
+      voiceGainNode = null;
+      const hadChannel = state.voice.connectedChannelId;
+      state.voice = { connectedChannelId: null, muted: false, stream: null, speaking: false, loudness: 0 };
+      voiceStageOpen = false;
+      document.getElementById('voice-panel').classList.add('hidden');
+      renderVoiceStageTab();
+      renderSidebar();
+      if (syncRemote && hadChannel) {
+        syncVoicePresenceToSupabase(null, false, false).catch(() => {});
+      }
+    }
+
     async function joinVoiceChannel(ch) {
+      if (!ch || !ch.id) return;
       if (state.voice.connectedChannelId === ch.id) { voiceStageOpen = true; renderVoiceStageTab(); return; }
       leaveVoiceChannel(false);
       const guest = isGuestUser();
@@ -1549,89 +1630,126 @@
             }
           });
           state.voice.stream = stream;
-          voiceAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
-          const src = voiceAudioCtx.createMediaStreamSource(stream);
-          voiceGainNode = voiceAudioCtx.createGain();
-          voiceGainNode.gain.value = Number(userPrefs.voiceGain) || 1;
-          const analyser = voiceAudioCtx.createAnalyser();
-          analyser.fftSize = 256;
-          src.connect(voiceGainNode);
-          voiceGainNode.connect(analyser);
-          const data = new Uint8Array(analyser.frequencyBinCount);
-          const tick = () => {
-            if (!state.voice.connectedChannelId) return;
-            analyser.getByteFrequencyData(data);
-            const avg = data.reduce((a, b) => a + b, 0) / data.length;
-            state.voice.loudness = state.voice.muted ? 0 : Math.min(1, Math.max(0, (avg - 12) / 65));
-            state.voice.speaking = !state.voice.muted && avg > 14;
-            renderSidebar(); renderMembers(); renderVoiceStageTab();
-            requestAnimationFrame(tick);
-          };
-          tick();
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            voiceAudioCtx = new AudioCtx();
+            const src = voiceAudioCtx.createMediaStreamSource(stream);
+            voiceGainNode = voiceAudioCtx.createGain();
+            voiceGainNode.gain.value = Number(userPrefs.voiceGain) || 1;
+            const analyser = voiceAudioCtx.createAnalyser();
+            analyser.fftSize = 256;
+            src.connect(voiceGainNode);
+            voiceGainNode.connect(analyser);
+            const data = new Uint8Array(analyser.frequencyBinCount);
+            voiceHeartbeatTimer = setInterval(() => {
+              if (!state.voice.connectedChannelId || state.voice.muted) {
+                state.voice.speaking = false;
+                state.voice.loudness = 0;
+                return;
+              }
+              analyser.getByteFrequencyData(data);
+              const avg = data.reduce((a, b) => a + b, 0) / (data.length || 1);
+              const lvl = Math.min(1, avg / 90);
+              state.voice.loudness = lvl;
+              state.voice.speaking = lvl > 0.14;
+            }, 120);
+          }
         }
-      } catch (_) { showToast('Microphone unavailable; joined in listen mode.'); }
+      } catch (err) {
+        if (!guest) showToast(`Mic unavailable (${err?.message || 'listen-only mode'})`);
+      }
+
       state.voice.connectedChannelId = ch.id;
       voiceStageOpen = true;
+      document.getElementById('voice-channel-label').textContent = ch.name || ch.id;
       document.getElementById('voice-panel').classList.remove('hidden');
-      document.getElementById('voice-channel-label').textContent = ch.name;
-      setMobileChannelsDrawer(false);
-      await syncVoicePresenceToSupabase(ch.id, false, state.voice.muted);
-      await syncWebRtcMesh();
-      voiceHeartbeatTimer = setInterval(() => {
-        if (state.voice.connectedChannelId) syncVoicePresenceToSupabase(state.voice.connectedChannelId, state.voice.speaking, state.voice.muted);
-      }, 4500);
-      voiceSignalPollTimer = setInterval(() => {
-        if (state.voice.connectedChannelId) syncWebRtcMesh();
-      }, 1500);
-      renderSidebar(); renderMembers(); renderVoiceStageTab();
-    }
-
-    function leaveVoiceChannel(syncRemote = true) {
-      if (voiceHeartbeatTimer) { clearInterval(voiceHeartbeatTimer); voiceHeartbeatTimer = null; }
-      if (voiceSignalPollTimer) { clearInterval(voiceSignalPollTimer); voiceSignalPollTimer = null; }
-      closePeerConnections();
-      if (state.voice.stream) { state.voice.stream.getTracks().forEach(t => t.stop()); state.voice.stream = null; }
-      if (voiceAudioCtx) { try { voiceAudioCtx.close(); } catch (_) {} voiceAudioCtx = null; }
-      if (state.user) voiceJoinOrder.delete(state.user.uid);
-      state.voice.connectedChannelId = null;
-      state.voice.speaking = false;
-      state.voice.loudness = 0;
-      voiceStageOpen = false;
-      document.getElementById('voice-panel').classList.add('hidden');
       renderVoiceStageTab();
-      if (syncRemote) syncVoicePresenceToSupabase(null);
-      renderSidebar(); renderMembers();
+      renderSidebar();
+
+      await syncVoicePresenceToSupabase(ch.id, state.voice.speaking, state.voice.muted);
+      await syncWebRtcMesh();
+      voiceSignalPollTimer = setInterval(() => {
+        if (!state.voice.connectedChannelId) return;
+        syncVoicePresenceToSupabase(state.voice.connectedChannelId, state.voice.speaking, state.voice.muted).catch(() => {});
+        syncWebRtcMesh().catch(() => {});
+      }, 3000);
     }
 
-    function buildAttachmentHtml(att) {
-      const ext = (att.name.split('.').pop() || '').toLowerCase();
-      if (TEXT_EXTS.has(ext) && typeof att.textContent === 'string') {
-        return `<details class="rounded-lg bg-discord-rail border border-discord-border p-2.5 max-w-xl" open><summary class="cursor-pointer text-xs font-semibold text-white">${escapeHtml(att.name)}</summary><pre class="mt-2 text-xs text-discord-text overflow-x-auto max-h-56 font-mono whitespace-pre-wrap">${escapeHtml(att.textContent.slice(0, 8000))}</pre></details>`;
-      }
-      if (!att.url) return `<div class="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-discord-rail border border-discord-border text-xs text-discord-muted">📎 ${escapeHtml(att.name)}</div>`;
-      if (att.mime?.startsWith('image/') || isGifUrl(att.url)) return `<img src="${escapeHtml(att.url)}" alt="${escapeHtml(att.name)}" class="max-h-72 rounded-lg border border-discord-border object-contain bg-discord-rail" />`;
-      if (att.mime?.startsWith('video/')) {
-        return `<div class="rounded-lg bg-discord-rail border border-discord-border p-2 max-w-md"><video src="${escapeHtml(att.url)}" controls data-dock-media="${escapeHtml(att.url)}" data-dock-name="${escapeHtml(att.name)}" data-dock-type="video" class="w-full max-h-60 rounded bg-black"></video></div>`;
-      }
-      if (att.mime?.startsWith('audio/')) {
-        return `<div class="rounded-lg bg-discord-rail border border-discord-border p-2.5 max-w-md"><audio src="${escapeHtml(att.url)}" controls data-dock-media="${escapeHtml(att.url)}" data-dock-name="${escapeHtml(att.name)}" data-dock-type="audio" class="w-full"></audio></div>`;
-      }
-      return `<a href="${escapeHtml(att.url)}" download="${escapeHtml(att.name)}" class="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-discord-rail border border-discord-border text-xs text-indigo-300 hover:underline">📎 ${escapeHtml(att.name)}</a>`;
-    }
-
-    function dockPersistentMedia(url, name, type) {
+    function dockPersistentMedia(url, name, type, opts = {}) {
       if (!url) return;
       const bar = document.getElementById('persistent-player');
       const host = document.getElementById('player-media-host');
       document.getElementById('player-title').textContent = name || 'Media';
+      const mediaType = type === 'video' ? 'video' : 'audio';
+      const existing = host.querySelector('audio, video');
+      const resumeTime = typeof opts.currentTime === 'number'
+        ? opts.currentTime
+        : (existing && existing.src === url ? existing.currentTime : 0);
+      const shouldAutoplay = opts.autoplay !== undefined ? !!opts.autoplay : true;
+
+      activeMediaState = { url, name: name || 'Media', type: mediaType, paused: !shouldAutoplay, currentTime: resumeTime };
       host.innerHTML = '';
-      const el = document.createElement(type === 'video' ? 'video' : 'audio');
-      el.src = url; el.controls = true; el.autoplay = true; el.playsInline = true;
-      el.className = type === 'video' ? 'h-10 rounded bg-black' : 'h-8 w-56';
+
+      const el = document.createElement(mediaType);
+      el.src = url;
+      el.controls = true;
+      el.preload = 'metadata';
+      el.playsInline = true;
+      el.autoplay = shouldAutoplay;
+      el.className = mediaType === 'video' ? 'h-10 rounded bg-black' : 'h-8 w-56';
+
+      const syncMeta = () => {
+        activeMediaState = {
+          url,
+          name: name || 'Media',
+          type: mediaType,
+          paused: el.paused,
+          currentTime: el.currentTime || 0
+        };
+        try { localStorage.setItem(PLAYER_KEY, JSON.stringify(activeMediaState)); } catch (_) {}
+      };
+
+      el.addEventListener('loadedmetadata', () => {
+        if (resumeTime > 0 && isFinite(resumeTime) && resumeTime < (el.duration || Infinity)) {
+          try { el.currentTime = resumeTime; } catch (_) {}
+        }
+      }, { once: true });
+      el.addEventListener('play', () => {
+        clearTimeout(mediaAutoplayRetryTimer);
+        syncMeta();
+      });
+      el.addEventListener('pause', () => {
+        syncMeta();
+      });
+      el.addEventListener('timeupdate', () => {
+        activeMediaState.currentTime = el.currentTime || 0;
+      });
+      el.addEventListener('ended', () => {
+        activeMediaState.paused = true;
+        activeMediaState.currentTime = 0;
+        try { localStorage.setItem(PLAYER_KEY, JSON.stringify(activeMediaState)); } catch (_) {}
+      });
+      el.addEventListener('error', () => {
+        // Keep the bar visible briefly so user can stop/retry instead of silently dying
+        activeMediaState.paused = true;
+      });
+
       host.appendChild(el);
       bar.classList.remove('hidden');
-      try { localStorage.setItem(PLAYER_KEY, JSON.stringify({ url, name, type })); } catch (_) {}
-      el.play().catch(() => {});
+      try { localStorage.setItem(PLAYER_KEY, JSON.stringify(activeMediaState)); } catch (_) {}
+
+      if (shouldAutoplay) {
+        const p = el.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => {
+            // Browser blocked autoplay; keep controls ready and retry once on next user gesture
+            clearTimeout(mediaAutoplayRetryTimer);
+            mediaAutoplayRetryTimer = setTimeout(() => {
+              if (Date.now() - lastMediaUserGestureAt < 4000) el.play().catch(() => {});
+            }, 300);
+          });
+        }
+      }
     }
 
     function restorePersistentMedia() {
@@ -1639,7 +1757,10 @@
         const raw = localStorage.getItem(PLAYER_KEY);
         if (!raw) return;
         const p = JSON.parse(raw);
-        if (p?.url) dockPersistentMedia(p.url, p.name, p.type);
+        if (p?.url) {
+          // Do not force-autoplay on reload if it was paused or before a user gesture
+          dockPersistentMedia(p.url, p.name, p.type, { autoplay: false, currentTime: Number(p.currentTime) || 0 });
+        }
       } catch (_) {}
     }
 
@@ -1672,19 +1793,40 @@
 
     async function searchKlipyOrFallbackGifs(query) {
       const q = String(query || '').trim();
-      if (!q) return GIF_PRESETS;
-      try {
-        const res = await fetch(`https://api.klipy.com/v1/gifs/search?q=${encodeURIComponent(q)}&limit=16`);
-        if (res.ok) {
+      const endpoints = q
+        ? [
+            `https://api.klipy.com/v1/gifs/search?q=${encodeURIComponent(q)}&limit=16`,
+            `https://g.tenor.com/v1/search?q=${encodeURIComponent(q)}&key=LIVDSRZULELA&limit=16`
+          ]
+        : [
+            'https://api.klipy.com/v1/gifs/trending?limit=16',
+            'https://g.tenor.com/v1/trending?key=LIVDSRZULELA&limit=16'
+          ];
+
+      for (const url of endpoints) {
+        try {
+          const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const t = controller ? setTimeout(() => controller.abort(), 4500) : null;
+          const res = await fetch(url, { signal: controller ? controller.signal : undefined });
+          if (t) clearTimeout(t);
+          if (!res.ok) continue;
           const data = await res.json();
-          const list = Array.isArray(data?.data) ? data.data : (Array.isArray(data?.results) ? data.results : []);
+          const list = Array.isArray(data?.data)
+            ? data.data
+            : (Array.isArray(data?.results) ? data.results : []);
           const mapped = list.map(item => ({
-            title: item?.title || item?.content_description || q,
-            url: item?.url || item?.media_formats?.gif?.url || item?.images?.fixed_height?.url || ''
+            title: item?.title || item?.content_description || item?.h1_title || q || 'GIF',
+            url: item?.url
+              || item?.media_formats?.gif?.url
+              || item?.media?.[0]?.gif?.url
+              || item?.images?.fixed_height?.url
+              || ''
           })).filter(x => x.url);
           if (mapped.length) return mapped;
-        }
-      } catch (_) {}
+        } catch (_) {}
+      }
+
+      if (!q) return GIF_PRESETS;
       const ql = q.toLowerCase();
       const matches = GIF_PRESETS.filter(g => g.title.toLowerCase().includes(ql) || g.url.toLowerCase().includes(ql));
       return matches.length ? matches : GIF_PRESETS;
@@ -1704,8 +1846,15 @@
       const results = popup.querySelector('#gif-results');
       let timer = null;
       const draw = async () => {
+        results.innerHTML = '<div class="col-span-2 text-center text-xs text-discord-muted py-4">Searching GIFs...</div>';
         const items = await searchKlipyOrFallbackGifs(input.value);
-        results.innerHTML = items.map(g => `<button type="button" data-gif="${escapeHtml(g.url)}" class="rounded overflow-hidden border border-discord-border bg-discord-rail p-1 text-left"><img src="${escapeHtml(g.url)}" alt="${escapeHtml(g.title)}" class="w-full h-20 object-cover rounded" /><div class="text-[10px] text-white truncate mt-1">${escapeHtml(g.title)}</div></button>`).join('');
+        results.innerHTML = items.map(g => `<button type="button" data-gif="${escapeHtml(g.url)}" class="rounded overflow-hidden border border-discord-border bg-discord-rail p-1 text-left hover:border-discord-brand"><img src="${escapeHtml(g.url)}" alt="${escapeHtml(g.title)}" loading="lazy" class="w-full h-20 object-cover rounded bg-black/40" /><div class="text-[10px] text-white truncate mt-1">${escapeHtml(g.title)}</div></button>`).join('');
+        results.querySelectorAll('img').forEach((img, idx) => {
+          img.onerror = () => {
+            const fallback = GIF_PRESETS[idx % GIF_PRESETS.length];
+            if (fallback && img.src !== fallback.url) img.src = fallback.url;
+          };
+        });
         results.querySelectorAll('[data-gif]').forEach(btn => {
           btn.onclick = () => {
             popup.classList.add('hidden');
@@ -1794,7 +1943,14 @@
     document.getElementById('messages-container').addEventListener('play', e => {
       const target = e.target;
       if (target && target.matches('[data-dock-media]')) {
-        dockPersistentMedia(target.dataset.dockMedia, target.dataset.dockName, target.dataset.dockType);
+        lastMediaUserGestureAt = Date.now();
+        const url = target.dataset.dockMedia;
+        const name = target.dataset.dockName;
+        const type = target.dataset.dockType;
+        const currentTime = target.currentTime || 0;
+        // Pause the inline copy so it doesn't double-play, then dock & continue in the persistent bar
+        try { target.pause(); } catch (_) {}
+        dockPersistentMedia(url, name, type, { autoplay: true, currentTime });
       }
     }, true);
 
@@ -1843,7 +1999,8 @@
         const row = document.createElement('button');
         row.type = 'button';
         row.className = 'w-full flex items-center gap-2.5 px-2 py-1.5 rounded-md hover:bg-discord-hover text-left';
-        row.innerHTML = `<div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 ${STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online}" style="background:${u.color}">${escapeHtml(label[0].toUpperCase())}</div><div class="min-w-0 flex-1"><div class="text-sm font-medium text-white truncate">${escapeHtml(label)} ${getCrownHtml(u)}</div><div class="text-[10px] text-discord-muted truncate">@${escapeHtml(u.username)} · ${status}</div></div>`;
+        row.innerHTML = `<div data-member-avatar class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 overflow-hidden ${STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online}" style="background:${u.color}">${escapeHtml(label[0].toUpperCase())}</div><div class="min-w-0 flex-1"><div class="text-sm font-medium text-white truncate">${escapeHtml(label)} ${getCrownHtml(u)}</div><div class="text-[10px] text-discord-muted truncate">@${escapeHtml(u.username)} · ${status}</div></div>`;
+        renderAvatarContent(row.querySelector('[data-member-avatar]'), u, label);
         row.onclick = () => openProfileModal(u.uid);
         host.appendChild(row);
       });
@@ -2365,14 +2522,59 @@
       closeModal('server-modal'); savePersistedState(); renderAll();
     };
     document.getElementById('search-input').oninput = e => { state.search = e.target.value; renderMessages(); };
-    document.getElementById('toggle-channels-btn').onclick = () => document.getElementById('channel-sidebar').classList.remove('-translate-x-[140%]');
-    document.getElementById('toggle-members-btn').onclick = () => document.getElementById('member-sidebar').classList.toggle('hidden');
+    function setMobileChannelsDrawer(open) {
+      const sidebar = document.getElementById('channel-sidebar');
+      const backdrop = document.getElementById('drawer-backdrop');
+      if (!sidebar) return;
+      sidebar.classList.toggle('-translate-x-[140%]', !open);
+      sidebar.classList.toggle('translate-x-0', open);
+      if (backdrop) backdrop.classList.toggle('hidden', !open);
+    }
+    function setMobileMembersDrawer(open) {
+      const sidebar = document.getElementById('member-sidebar');
+      const backdrop = document.getElementById('drawer-backdrop');
+      if (!sidebar) return;
+      if (open) {
+        sidebar.classList.remove('hidden', 'translate-x-full');
+        sidebar.classList.add('flex', 'translate-x-0');
+        if (backdrop) backdrop.classList.remove('hidden');
+      } else {
+        sidebar.classList.add('translate-x-full');
+        sidebar.classList.remove('translate-x-0');
+        if (window.innerWidth < 768) {
+          sidebar.classList.add('hidden');
+          sidebar.classList.remove('flex');
+        }
+        if (backdrop) backdrop.classList.add('hidden');
+      }
+    }
+    document.getElementById('toggle-channels-btn').onclick = () => {
+      const sidebar = document.getElementById('channel-sidebar');
+      const isOpen = sidebar.classList.contains('translate-x-0') && !sidebar.classList.contains('-translate-x-[140%]');
+      setMobileChannelsDrawer(!isOpen);
+    };
+    document.getElementById('toggle-members-btn').onclick = () => {
+      const sidebar = document.getElementById('member-sidebar');
+      const isOpen = !sidebar.classList.contains('hidden') && sidebar.classList.contains('translate-x-0');
+      setMobileMembersDrawer(!isOpen);
+    };
+    document.getElementById('close-members-btn').onclick = () => setMobileMembersDrawer(false);
+    document.getElementById('drawer-backdrop').onclick = () => {
+      setMobileChannelsDrawer(false);
+      setMobileMembersDrawer(false);
+    };
     document.querySelectorAll('[data-close-modal]').forEach(btn => btn.onclick = () => closeModal(btn.dataset.closeModal));
-
-    document.addEventListener('visibilitychange', () => {
-      if (state.user && !isGuestUser()) syncProfileToSupabase(state.user);
-      if (document.hidden) stopDefaultRingtone();
-      renderSelfFooter();
+    ['profile-modal', 'self-profile-modal', 'user-settings-modal', 'settings-modal', 'invite-server-modal', 'edit-modal', 'server-modal', 'dev-menu-modal'].forEach(id => {
+      const modal = document.getElementById(id);
+      if (modal) modal.addEventListener('click', e => { if (e.target === modal) closeModal(id); });
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      ['profile-modal', 'self-profile-modal', 'user-settings-modal', 'settings-modal', 'invite-server-modal', 'edit-modal', 'server-modal', 'dev-menu-modal'].forEach(closeModal);
+      setMobileChannelsDrawer(false);
+      setMobileMembersDrawer(false);
+      document.getElementById('emoji-rack-popup')?.classList.add('hidden');
+      document.getElementById('gif-search-popup')?.classList.add('hidden');
     });
 
     const markOfflineOnExit = () => {
