@@ -66,7 +66,7 @@
         <div class="w-11 h-11 rounded-2xl bg-discord-brand flex items-center justify-center font-extrabold text-xl text-white">C</div>
         <div>
           <h1 id="auth-title" class="text-xl font-bold text-white">Create Your Account</h1>
-          <p id="auth-subtitle" class="text-xs text-discord-muted">Unique username, password-protected login, and DMs.</p>
+          <p id="auth-subtitle" class="text-xs text-discord-muted">Unique username, password-protected login, DMs, or instant Guest mode.</p>
         </div>
       </div>
 
@@ -99,7 +99,7 @@
         <button type="submit" id="auth-submit-btn" class="w-full rounded-lg bg-discord-brand hover:bg-discord-brandHover text-white font-semibold py-2.5 text-sm transition-colors">
           Create Account
         </button>
-        <button type="button" id="guest-continue-btn" class="w-full rounded-lg bg-discord-sidebar hover:bg-discord-hover border border-discord-border text-white font-semibold py-2 text-xs transition-colors">
+        <button type="button" id="guest-continue-btn" class="w-full rounded-lg bg-discord-sidebar hover:bg-discord-hover border border-discord-border text-discord-text font-semibold py-2 text-xs transition-colors">
           Continue as Guest
         </button>
       </form>
@@ -123,6 +123,10 @@
         class="w-12 h-12 rounded-2xl bg-discord-sidebar hover:bg-discord-green text-discord-green hover:text-white flex items-center justify-center text-2xl font-medium transition-all shrink-0">
         +
       </button>
+      <button id="open-dev-menu-btn" title="Owner Dev Menu"
+        class="hidden w-12 h-12 rounded-2xl bg-amber-400/15 hover:bg-amber-400/30 border border-amber-400/50 text-amber-300 flex items-center justify-center font-extrabold text-[11px] transition-all shrink-0">
+        DEV
+      </button>
     </nav>
 
     <!-- Channel / DM Sidebar -->
@@ -130,10 +134,7 @@
       class="fixed md:static inset-y-0 left-[72px] z-40 w-64 shrink-0 bg-discord-sidebar flex flex-col border-r border-discord-border transition-transform duration-200 -translate-x-[140%] md:translate-x-0">
       <div id="sidebar-header" class="h-12 px-4 flex items-center justify-between border-b border-discord-border shadow-sm shrink-0 cursor-pointer hover:bg-discord-hover/50">
         <h2 id="sidebar-title" class="font-bold text-sm text-white truncate">Direct Messages</h2>
-        <div class="flex items-center gap-2">
-          <button type="button" id="open-dev-menu-btn" class="hidden text-[11px] px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-200 font-semibold">Dev</button>
-          <span id="sidebar-gear" class="text-xs text-discord-muted hidden">Settings</span>
-        </div>
+        <span id="sidebar-gear" class="text-xs text-discord-muted hidden">Settings</span>
       </div>
 
       <div id="channel-list" class="flex-1 overflow-y-auto p-2 space-y-2.5"></div>
@@ -141,14 +142,14 @@
       <!-- Active Voice Status Panel -->
       <div id="voice-panel" class="hidden bg-discord-rail border-t border-discord-border px-3 py-2.5 shrink-0">
         <div class="flex items-center justify-between">
-          <div>
+          <button type="button" id="open-voice-tab-btn" class="text-left min-w-0 flex-1 group">
             <div class="text-[11px] font-bold uppercase tracking-wider text-discord-green flex items-center gap-1.5">
               <span class="w-2 h-2 rounded-full bg-discord-green animate-pulse"></span>
               Voice Connected
             </div>
-            <div id="voice-channel-label" class="text-xs text-discord-muted truncate max-w-[155px]"></div>
-          </div>
-          <div class="flex items-center gap-1">
+            <div id="voice-channel-label" class="text-xs text-discord-muted group-hover:text-white truncate max-w-[155px]"></div>
+          </button>
+          <div class="flex items-center gap-1 shrink-0">
             <button id="mute-btn" title="Toggle Mute" class="px-2 py-1 rounded bg-discord-sidebar hover:bg-discord-hover text-xs font-medium">Mic</button>
             <button id="disconnect-voice-btn" title="Disconnect" class="px-2 py-1 rounded bg-discord-red/20 hover:bg-discord-red text-discord-red hover:text-white text-xs font-semibold">Leave</button>
           </div>
@@ -197,6 +198,21 @@
         </div>
       </header>
 
+      <!-- Voice Channel / Call Tab (splits halfway for DM calls) -->
+      <section id="voice-stage-tab" class="hidden bg-discord-rail border-b border-discord-border px-4 py-3 shrink-0 transition-all">
+        <div class="flex items-center justify-between mb-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-2.5 h-2.5 rounded-full bg-discord-green animate-pulse"></span>
+            <span id="voice-stage-title" class="text-xs font-bold uppercase tracking-wider text-white truncate">Voice Channel</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="stage-mute-btn" class="px-2.5 py-1 rounded bg-discord-sidebar hover:bg-discord-hover text-xs font-semibold text-white">Mute</button>
+            <button type="button" id="stage-leave-btn" class="px-2.5 py-1 rounded bg-discord-red hover:bg-red-600 text-xs font-semibold text-white">Disconnect</button>
+          </div>
+        </div>
+        <div id="voice-stage-participants" class="flex flex-wrap gap-2"></div>
+      </section>
+
       <!-- Persistent Media Mini-Player -->
       <div id="persistent-player" class="hidden bg-discord-rail border-b border-discord-border px-3 py-2 flex items-center gap-3 shrink-0 z-20">
         <div class="min-w-0 flex-1 flex items-center gap-3">
@@ -224,16 +240,22 @@
       <!-- Message Composer -->
       <div class="px-3 sm:px-4 pb-4 pt-1 shrink-0 relative">
         <div id="mention-popup" class="hidden absolute bottom-full left-4 right-4 sm:right-auto sm:w-72 mb-2 rounded-lg bg-discord-rail border border-discord-border shadow-2xl max-h-52 overflow-y-auto z-30 p-1"></div>
-        <div id="emoji-rack-popup" class="hidden absolute bottom-full left-4 right-4 sm:right-auto sm:w-80 mb-2 rounded-lg bg-discord-rail border border-discord-border shadow-2xl max-h-64 overflow-y-auto z-30 p-2 space-y-2"></div>
-        <div id="gif-search-popup" class="hidden absolute bottom-full left-4 right-4 sm:right-auto sm:w-96 mb-2 rounded-lg bg-discord-rail border border-discord-border shadow-2xl max-h-72 overflow-y-auto z-30 p-2 space-y-2"></div>
+        <div id="emoji-rack-popup" class="hidden absolute bottom-full left-4 right-4 sm:right-auto sm:w-96 mb-2 rounded-xl bg-discord-rail border border-discord-border shadow-2xl max-h-80 overflow-y-auto z-40 p-2.5 space-y-2"></div>
+        <div id="gif-search-popup" class="hidden absolute bottom-full left-4 right-4 sm:right-auto sm:w-96 mb-2 rounded-xl bg-discord-rail border border-discord-border shadow-2xl max-h-80 overflow-y-auto z-40 p-2.5 space-y-2"></div>
 
         <form id="message-form" class="flex items-center gap-2 rounded-lg bg-discord-input px-3 py-2 border border-discord-border focus-within:border-discord-brand">
           <button type="button" id="attach-btn" title="Attach files (up to 34 MB; 24 MB in #media-lab)"
             class="w-7 h-7 rounded-full bg-discord-muted/20 hover:bg-discord-muted/35 text-white font-bold flex items-center justify-center shrink-0">
             +
           </button>
-          <button type="button" id="emoji-rack-btn" title="Emoji Rack" class="px-2 py-1 rounded bg-discord-sidebar hover:bg-discord-hover text-xs shrink-0">😀</button>
-          <button type="button" id="gif-search-btn" title="Search GIFs" class="px-2 py-1 rounded bg-discord-sidebar hover:bg-discord-hover text-[11px] font-bold text-indigo-300 shrink-0">GIF</button>
+          <button type="button" id="emoji-rack-btn" title="Emoji Rack"
+            class="px-2 h-7 rounded bg-discord-sidebar hover:bg-discord-hover text-xs font-semibold text-white shrink-0">
+            😀
+          </button>
+          <button type="button" id="gif-search-btn" title="GIF Search"
+            class="px-2 h-7 rounded bg-discord-sidebar hover:bg-discord-hover text-[11px] font-bold text-indigo-300 shrink-0">
+            GIF
+          </button>
           <input id="file-input" type="file" multiple class="hidden" />
           <input id="message-input" type="text" autocomplete="off" placeholder="Message #general"
             class="flex-1 bg-transparent text-sm text-white placeholder-discord-muted focus:outline-none min-w-0" />
@@ -258,7 +280,7 @@
   <!-- Right-Click / Mobile Message Context Menu -->
   <div id="message-context-menu" class="fixed z-50 hidden min-w-[150px] rounded-lg bg-discord-rail border border-discord-border shadow-2xl p-1 text-xs">
     <button type="button" data-ctx="reply" class="w-full text-left px-3 py-1.5 rounded hover:bg-discord-brand text-white">Reply</button>
-    <button type="button" data-ctx="react" class="w-full text-left px-3 py-1.5 rounded hover:bg-discord-brand text-white">React 👍</button>
+    <button type="button" data-ctx="react" class="w-full text-left px-3 py-1.5 rounded hover:bg-discord-brand text-white">React</button>
     <button type="button" data-ctx="edit" class="w-full text-left px-3 py-1.5 rounded hover:bg-discord-brand text-white">Edit</button>
     <button type="button" data-ctx="delete" class="w-full text-left px-3 py-1.5 rounded hover:bg-discord-red text-red-300 hover:text-white">Delete</button>
   </div>
@@ -347,7 +369,7 @@
 
   <!-- User Settings Modal -->
   <div id="user-settings-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4">
-    <div class="w-full max-w-md rounded-xl bg-discord-chat border border-discord-border p-5 space-y-4">
+    <div class="w-full max-w-md rounded-xl bg-discord-chat border border-discord-border p-5 space-y-4 max-h-[90vh] overflow-y-auto">
       <div class="flex items-center justify-between">
         <h3 class="text-lg font-bold text-white">User Settings</h3>
         <button type="button" data-close-modal="user-settings-modal" class="text-discord-muted hover:text-white">✕</button>
@@ -373,20 +395,32 @@
           <input id="settings-username-locked" type="text" disabled
             class="w-full rounded-lg bg-discord-rail/60 border border-discord-border px-3 py-2 text-sm text-discord-muted cursor-not-allowed" />
         </div>
-        <div class="grid grid-cols-2 gap-3 text-xs">
+        <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="block font-bold uppercase text-discord-muted mb-1">Profile Color</label>
-            <input id="settings-profile-color" type="color" class="w-full h-9 rounded bg-discord-rail border border-discord-border" />
+            <label class="block text-xs font-bold uppercase tracking-wider text-discord-muted mb-1">Profile Color</label>
+            <input id="settings-profile-color" type="color" value="#5865f2" class="w-full h-9 rounded bg-discord-rail border border-discord-border" />
           </div>
           <div>
-            <label class="block font-bold uppercase text-discord-muted mb-1">Voice Input Gain</label>
-            <input id="settings-voice-gain" type="range" min="0" max="2" step="0.05" value="1" class="w-full" />
+            <label class="block text-xs font-bold uppercase tracking-wider text-discord-muted mb-1">Voice Input Gain</label>
+            <input id="settings-voice-gain" type="range" min="0" max="2" step="0.05" value="1" class="w-full accent-discord-brand mt-2" />
           </div>
-          <label class="flex items-center gap-2 text-white">
-            <input id="settings-noise-suppression" type="checkbox" checked /> Noise Cancellation
+        </div>
+        <div class="space-y-2 border-t border-discord-border pt-3 text-xs">
+          <label class="flex items-center justify-between">
+            <span>Noise Cancellation</span>
+            <input id="settings-noise-suppression" type="checkbox" checked class="accent-discord-brand" />
           </label>
-          <label class="flex items-center gap-2 text-white">
-            <input id="settings-echo-cancellation" type="checkbox" checked /> Echo Cancellation
+          <label class="flex items-center justify-between">
+            <span>Echo Cancellation</span>
+            <input id="settings-echo-cancellation" type="checkbox" checked class="accent-discord-brand" />
+          </label>
+          <label class="flex items-center justify-between">
+            <span>Desktop / Push Notifications</span>
+            <input id="settings-push-notifications" type="checkbox" checked class="accent-discord-brand" />
+          </label>
+          <label class="flex items-center justify-between">
+            <span>Compact Message Density</span>
+            <input id="settings-compact-mode" type="checkbox" class="accent-discord-brand" />
           </label>
         </div>
         <div class="flex justify-end gap-2 pt-2 border-t border-discord-border">
@@ -399,40 +433,44 @@
 
   <!-- Owner Dev Menu Modal -->
   <div id="dev-menu-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 p-4">
-    <div class="w-full max-w-lg rounded-xl bg-discord-chat border border-amber-400/50 p-5 space-y-4 max-h-[85vh] overflow-y-auto">
+    <div class="w-full max-w-lg rounded-xl bg-discord-chat border border-amber-400/60 p-5 space-y-4 max-h-[88vh] overflow-y-auto shadow-2xl">
       <div class="flex items-center justify-between">
-        <h3 class="text-base font-bold text-amber-300">Owner Developer Controls</h3>
+        <h3 class="text-lg font-bold text-amber-300">Owner Dev Menu</h3>
         <button type="button" data-close-modal="dev-menu-modal" class="text-discord-muted hover:text-white">✕</button>
       </div>
-      <div class="space-y-2 text-xs">
-        <label class="block font-bold uppercase text-discord-muted">Global Broadcast Message</label>
-        <div class="flex gap-2">
-          <input id="dev-global-msg-input" type="text" placeholder="Message all chats..." class="flex-1 rounded bg-discord-rail border border-discord-border px-3 py-1.5 text-white" />
-          <button type="button" id="dev-send-global-btn" class="px-3 py-1.5 rounded bg-discord-brand text-white font-semibold">Send</button>
-        </div>
-      </div>
-      <div class="grid grid-cols-2 gap-2 text-xs">
-        <div>
-          <label class="block font-bold uppercase text-discord-muted mb-1">App Title</label>
-          <input id="dev-app-title" type="text" class="w-full rounded bg-discord-rail border border-discord-border px-2.5 py-1.5 text-white" />
-        </div>
-        <div>
-          <label class="block font-bold uppercase text-discord-muted mb-1">Accent Color</label>
-          <input id="dev-accent-color" type="color" value="#5865f2" class="w-full h-8 rounded bg-discord-rail border border-discord-border" />
-        </div>
-      </div>
-      <div class="space-y-2 text-xs border-t border-discord-border pt-3">
-        <div class="font-bold uppercase text-discord-muted">User Moderation</div>
+      <div class="space-y-2 border-t border-discord-border pt-3">
+        <h4 class="text-xs font-bold uppercase text-discord-muted">Moderate Users</h4>
         <div class="flex flex-wrap gap-2">
-          <input id="dev-target-uid" type="text" placeholder="Target uid" class="flex-1 min-w-[140px] rounded bg-discord-rail border border-discord-border px-2.5 py-1.5 text-white" />
-          <input id="dev-suspend-hours" type="number" min="1" value="24" class="w-20 rounded bg-discord-rail border border-discord-border px-2 py-1.5 text-white" />
-          <button type="button" id="dev-suspend-btn" class="px-3 py-1.5 rounded bg-amber-500 text-black font-semibold">Suspend (hrs)</button>
-          <button type="button" id="dev-delete-user-btn" class="px-3 py-1.5 rounded bg-discord-red text-white font-semibold">Delete User</button>
+          <select id="dev-target-user" class="flex-1 rounded bg-discord-rail border border-discord-border px-2.5 py-1.5 text-xs text-white"></select>
+          <input id="dev-suspend-hours" type="number" min="1" max="8760" value="24" class="w-20 rounded bg-discord-rail border border-discord-border px-2 py-1.5 text-xs text-white" />
+          <button type="button" id="dev-suspend-btn" class="px-3 py-1.5 rounded bg-amber-500 text-black text-xs font-bold">Suspend (hrs)</button>
+          <button type="button" id="dev-delete-user-btn" class="px-3 py-1.5 rounded bg-discord-red text-white text-xs font-bold">Delete User</button>
         </div>
       </div>
-      <div class="flex justify-between items-center border-t border-discord-border pt-3">
-        <button type="button" id="dev-purge-att-btn" class="px-3 py-1.5 rounded bg-discord-sidebar hover:bg-discord-hover text-xs text-white">Purge 90d+ Attachments</button>
-        <button type="button" id="dev-save-config-btn" class="px-4 py-1.5 rounded bg-discord-green text-white text-xs font-semibold">Save & Push Config</button>
+      <div class="space-y-2 border-t border-discord-border pt-3">
+        <h4 class="text-xs font-bold uppercase text-discord-muted">Global Theme & Audio Overrides</h4>
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          <label class="space-y-1">
+            <span class="text-discord-muted">Accent Color</span>
+            <input id="dev-accent-color" type="color" value="#5865f2" class="w-full h-8 rounded bg-discord-rail border border-discord-border" />
+          </label>
+          <label class="space-y-1">
+            <span class="text-discord-muted">Ringtone Hz</span>
+            <input id="dev-ringtone-hz" type="number" min="200" max="1400" value="587" class="w-full rounded bg-discord-rail border border-discord-border px-2 py-1.5 text-white" />
+          </label>
+        </div>
+        <button type="button" id="dev-save-config-btn" class="px-3 py-1.5 rounded bg-discord-brand text-white text-xs font-semibold">Save & Push Overrides</button>
+      </div>
+      <div class="space-y-2 border-t border-discord-border pt-3">
+        <h4 class="text-xs font-bold uppercase text-discord-muted">Global Message & Storage Purge</h4>
+        <div class="flex gap-2">
+          <input id="dev-global-msg-input" type="text" placeholder="Send global announcement to #general..." class="flex-1 rounded bg-discord-rail border border-discord-border px-2.5 py-1.5 text-xs text-white" />
+          <button type="button" id="dev-send-global-btn" class="px-3 py-1.5 rounded bg-discord-green text-white text-xs font-semibold">Send Global</button>
+        </div>
+        <div class="flex flex-wrap gap-2 pt-1">
+          <button type="button" id="dev-purge-attachments-btn" class="px-3 py-1.5 rounded bg-discord-red/25 text-red-200 text-xs font-semibold">Purge 90d+ Attachments</button>
+          <button type="button" id="dev-broadcast-alert-btn" class="px-3 py-1.5 rounded bg-amber-400/20 text-amber-200 text-xs font-semibold">Broadcast Storage Warning</button>
+        </div>
       </div>
     </div>
   </div>
@@ -525,20 +563,6 @@
         <div id="settings-role-list" class="flex flex-wrap gap-1.5"></div>
       </div>
 
-      <!-- Storage Alert -->
-      <div class="border-t border-discord-border pt-3 space-y-2">
-        <h4 class="text-xs font-bold uppercase text-discord-muted">Storage Alert Broadcast (Owner)</h4>
-        <div class="flex flex-wrap items-center gap-2">
-          <button type="button" id="broadcast-storage-alert-btn" class="px-3 py-1.5 rounded bg-amber-400/20 border border-amber-400/50 hover:bg-amber-400/30 text-amber-200 text-xs font-semibold">
-            Send Storage Warning Pop-Up to Everyone
-          </button>
-          <button type="button" id="prune-attachments-now-btn" class="px-3 py-1.5 rounded bg-discord-sidebar hover:bg-discord-hover text-xs font-semibold text-white">
-            Prune 90d+ Attachments
-          </button>
-        </div>
-        <p class="text-[11px] text-discord-muted">Default cap: 34 MB · #media-lab cap: 24 MB · Attachments auto-expire after 90 days.</p>
-      </div>
-
       <!-- Backup -->
       <div class="border-t border-discord-border pt-3 space-y-2">
         <h4 class="text-xs font-bold uppercase text-discord-muted">Data Backup</h4>
@@ -609,41 +633,40 @@
     const MAX_SERVER_ICON_DIM = 256;
     const ATTACHMENT_TTL_MS = 90 * 24 * 60 * 60 * 1000;
     const STORAGE_KEY = 'discord_collab_state_v1';
-    const STORAGE_ALERT_KEY = 'discord_storage_alert_v1';
+    const PREFS_KEY = 'coolcord_user_prefs_v1';
+    const PLAYER_KEY = 'coolcord_media_player_v1';
     const AVATAR_COLORS = ['#5865f2', '#23a55a', '#f0b232', '#da373c', '#eb459e', '#00a8fc'];
     const TEXT_EXTS = new Set(['txt', 'json', 'cs', 'js', 'ts', 'py', 'html', 'css', 'md', 'xml', 'yaml', 'yml', 'csv', 'log', 'sh', 'c', 'cpp', 'h', 'java']);
-    const EMOJI_CATALOG = ['😀','😂','🥹','😍','🤩','😎','🤔','😭','😡','👍','👎','❤️','🔥','🎉','🙏','💯','👀','✨','💀','🫡','🤝','🎶','🎧','🚀','✅','❌','⚠️','👑'];
+
+    const EMOJI_CATALOG = [
+      '😀','😃','😄','😁','😆','😅','🤣','😂','🙂','🙃','🫠','😉','😊','😇','🥰','😍','🤩','😘','😗','☺️','😚','😙','🥲','😋','😛','😜','🤪','😝','🤑','🤗','🤭','🫢','🫣','🤫','🤔','🫡','🤐','🤨','😐','😑','😶','🫥','😶‍🌫️','😏','😒','🙄','😬','😮‍💨','🤥','😌','😔','😪','🤤','😴','😷','🤒','🤕','🤢','🤮','🤧','🥵','🥶','🥴','😵','🤯','🤠','🥳','🥸','😎','🤓','🧐','😕','🫤','😟','🙁','☹️','😮','😯','😲','😳','🥺','🥹','😦','😧','😨','😰','😥','😢','😭','😱','😖','😣','😞','😓','😩','😫','🥱','😤','😡','😠','🤬','😈','👿','💀','☠️','💩','🤡','👹','👺','👻','👽','👾','🤖','😺','😸','😹','😻','😼','😽','🙀','😿','😾',
+      '👋','🤚','🖐️','✋','🖖','🫱','🫲','🫳','🫴','👌','🤌','🤏','✌️','🤞','🫰','🤟','🤘','🤙','👈','👉','👆','🖕','👇','☝️','🫵','👍','👎','✊','👊','🤛','🤜','👏','🙌','🫶','👐','🤲','🤝','🙏','✍️','💅','🤳','💪','🦾','🦵','🦶','👂','🦻','👃','🧠','🫀','🫁','🦷','🦴','👀','👁️','👅','👄','💋','🩸',
+      '🐶','🐱','🐭','🐹','🐰','🦊','🐻','🐼','🐻‍❄️','🐨','🐯','🦁','🐮','🐷','🐽','🐸','🐵','🙈','🙉','🙊','🐒','🐔','🐧','🐦','🐤','🐣','🐥','🦆','🦅','🦉','🦇','🐺','🐗','🐴','🦄','🐝','🪱','🐛','🦋','🐌','🐞','🐜','🪰','🪲','🪳','🦟','🦗','🕷️','🦂','🐢','🐍','🦎','🦖','🦕','🐙','🦑','🦐','🦞','🦀','🐡','🐠','🐟','🐬','🐳','🐋','🦈','🐊','🐅','🐆','🦓','🦍','🦧','🦣','🐪','🐫','🦒','🦘','🦬','🐃','🐂','🐄','🐎','🐖','🐏','🐑','🦙','🐐','🦌','🐕','🐩','🐈','🐈‍⬛','🐓','🦃','🦚','🦜','🦢','🦩','🕊️','🐇','🦝','🦨','🦡','🦫','🦦','🦥','🐁','🐀','🐿️','🦔','🐾','🐉','🐲','🌵','🎄','🌲','🌳','🌴','🪵','🌱','🌿','☘️','🍀','🎍','🪴','🎋','🍃','🍂','🍁','🪹','🪺','🍄','🐚','🪨','🌾','💐','🌷','🌹','🥀','🪷','🌺','🌸','🌼','🌻','🌞','🌝','🌛','🌜','🌚','🌕','🌖','🌗','🌘','🌑','🌒','🌓','🌔','🌙','🌎','🌍','🌏','🪐','💫','⭐','🌟','✨','⚡','☄️','💥','🔥','🌪️','🌈','☀️','🌤️','⛅','🌥️','🌦️','🌧️','⛈️','🌩️','🌨️','❄️','☃️','⛄','🌬️','💨','💧','💦','🫧','☔','☂️','🌊',
+      '🍏','🍎','🍐','🍊','🍋','🍌','🍉','🍇','🍓','🫐','🍈','🍒','🍑','🥭','🍍','🥥','🥝','🍅','🍆','🥑','🥦','🥬','🥒','🌶️','🫑','🌽','🥕','🫒','🧄','🧅','🥔','🍠','🥐','🥯','🍞','🥖','🥨','🧀','🥚','🍳','🧈','🥞','🧇','🥓','🥩','🍗','🍖','🦴','🌭','🍔','🍟','🍕','🫓','🥪','🥙','🧆','🌮','🌯','🫔','🥗','🥘','🫕','🥫','🍝','🍜','🍲','🍛','🍣','🍱','🥟','🦪','🍤','🍙','🍚','🍘','🍥','🥠','🥮','🍢','🍡','🍧','🍨','🍦','🥧','🧁','🍰','🎂','🍮','🍭','🍬','🍫','🍿','🍩','🍪','🌰','🥜','🫘','🍯','🥛','🍼','🫖','☕','🍵','🧃','🥤','🧋','🍶','🍺','🍻','🥂','🍷','🫗','🥃','🍸','🍹','🧉','🧊','🥢','🍽️','🍴','🥄','🔪','🫙',
+      '⚽','🏀','🏈','⚾','🥎','🎾','🏐','🏉','🥏','🎱','🪀','🏓','🏸','🏒','🏑','🥍','🏏','🪃','🥅','⛳','🪁','🏹','🎣','🤿','🥊','🥋','🎽','🛹','🛼','🛷','⛸️','🥌','🎿','⛷️','🏂','🪂','🏋️','🤼','🤸','🤺','⛹️','🤾','🏌️','🏇','🧘','🛀','🛌','🎪','🎭','🩰','🎨','🎬','🎤','🎧','🎼','🎹','🥁','🪘','🎷','🎺','🪗','🎸','🪕','🎻','🎲','♟️','🎯','🎳','🎮','🎰','🧩',
+      '🚗','🚕','🚙','🚌','🚎','🏎️','🚓','🚑','🚒','🚐',' pickup'.trim(),'🚚','🚛','🚜','🛵',' motorcyclist'.trim(),'🛺','🚲','🛴','🛹','🛼','🚏','🛣️','🛤️','⛽','🛞','🚨','🚥','🚦','🛑','🚧','⚓','🛟','⛵','🛶','🚤','🛳️','✈️','🛩️','🛫','🛬','💺','🚁','🚟','🚠','🚡','🛰️','🚀','🛸','🛎️','🧳','⌛','⏳','⌚','⏰','⏱️','⏲️','🕰️','🌡️','⛱️','🎆','🎇','🧨','🎈','🎉','🎊','🎋','🎍','🎎','🎏','🎐','🎑','🧧','🎀','🎁','🎗️','🎟️','🎫','🏆','🏅','🥇','🥈','🥉','🔮','🪄','🕹️','🃏','🀄','🎴','🖼️','🧵','🪡','🧶','🪢',
+      '❤️','🧡','💛','💚','💙','💜','🖤','🩶','🤍','🤎','💔','❤️‍🔥','❤️‍🩹','💕','💞','💓','💗','💖','💘','💝','💟','☮️','✝️','☪️','🕉️','☸️','✡️','🔯','🕎','☯️','☦️','🛐','⛎','♈','♉','♊','♋','♌','♍','♎','♏','♐','♑','♒','♓','🆔','⚛️','🉑','☢️','☣️','📴','📳','🈶','🈚','🈸','🈺','🈷️','✴️','🆚','💮','🉐','㊙️','㊗️','🈴','🈵','🈹','🈲','🅰️','🅱️','🆎','🆑','🅾️','🆘','❌','⭕','🛑','⛔','📛','🚫','💯','💢','♨️','🚷','🚯','🚳','🚱','🔞','📵','🚭','❗','❕','❓','❔','‼️','⁉️','🔅','🔆','〽️','⚠️','🚸','🔱','⚜️','🔰','♻️','✅','🈯','💹','❇️','✳️','❎','🌐','💠','Ⓜ️','🌀','💤','🏧','🚾','♿','🅿️','🈳','🈂️','🛂','🛃','🛄','🛅','🚹','🚺','🚼','⚧️','🚻','🚮','🎦','📶','🈁','🔣','ℹ️','🔤','🔡','🔠','🆖','🆗','🆙','🆒','🆕','🆓','0️⃣','1️⃣','2️⃣','3️⃣','4️⃣','5️⃣','6️⃣','7️⃣','8️⃣','9️⃣','🔟','🔢','♯','*️⃣','#️⃣','▶️','⏸️','⏯️','⏹️','⏺️','⏭️','⏮️','⏩','⏪','⏫','⏬','◀️','🔼','🔽','➡️','⬅️','⬆️','⬇️','↗️','↘️','↙️','↖️','↕️','↔️','↪️','↩️','⤴️','⤵️','🔀','🔁','🔂','🔄','🔃','🎵','🎶','➕','➖','➗','✖️','🟰','♾️','💲','💱','™️','©️','®️','〰️','➰','➿','🔚','🔙','🔛','🔝','🔜','✔️','☑️','🔘','🔴','🟠','🟡','🟢','🔵','🟣','🟤','⚫','⚪','🟥','🟧','🟨','🟩','🟦','🟪','🟫','⬛','⬜','◼️','◻️','◾','◽','▪','▫','🔶','🔷','🔸','🔹','🔺','🔻','🔳','🔲','🏁','🚩','🎌','🏴','🏳️','🏴‍☠️'
+    ].filter(Boolean);
+
     const GIF_PRESETS = [
-      { title: 'GG', url: 'https://media.tenor.com/images/4f8e1a6c5a3e/tenor.gif' },
       { title: 'Party', url: 'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif' },
       { title: 'Thumbs Up', url: 'https://media.giphy.com/media/111ebonMs90YLu/giphy.gif' },
-      { title: 'Shocked', url: 'https://media.giphy.com/media/5VKbvrjxpVJCM/giphy.gif' }
+      { title: 'Shocked', url: 'https://media.giphy.com/media/5VKbvrjxpVJCM/giphy.gif' },
+      { title: 'Wave', url: 'https://media.giphy.com/media/hvRJCLFzcasrR4ia7z/giphy.gif' },
+      { title: 'Fire', url: 'https://media.giphy.com/media/26AHONQ79FdWZhAIy/giphy.gif' },
+      { title: 'Laughing', url: 'https://media.giphy.com/media/10JhviFuU2gWD6/giphy.gif' },
+      { title: 'Clap', url: 'https://media.giphy.com/media/3o7abKhOpu0NwenH3O/giphy.gif' },
+      { title: 'Celebration', url: 'https://media.giphy.com/media/26tOZ42Mg6pbTUPHW/giphy.gif' }
     ];
 
-    // Replace or prepend your own TURN credentials (e.g. Metered.ca / Cloudflare Calls) here if public relays fail.
     const CUSTOM_ICE_SERVERS = [
       { urls: 'stun:stun.relay.metered.ca:80' },
-      {
-        urls: 'turn:global.relay.metered.ca:80',
-        username: '1c5bbb67fdfe440c835046a9',
-        credential: 'pO/4UnRMfAXB+/iA'
-      },
-      {
-        urls: 'turn:global.relay.metered.ca:80?transport=tcp',
-        username: '1c5bbb67fdfe440c835046a9',
-        credential: 'pO/4UnRMfAXB+/iA'
-      },
-      {
-        urls: 'turn:global.relay.metered.ca:443',
-        username: '1c5bbb67fdfe440c835046a9',
-        credential: 'pO/4UnRMfAXB+/iA'
-      },
-      {
-        urls: 'turns:global.relay.metered.ca:443?transport=tcp',
-        username: '1c5bbb67fdfe440c835046a9',
-        credential: 'pO/4UnRMfAXB+/iA'
-      }
+      { urls: 'turn:global.relay.metered.ca:80', username: '1c5bbb67fdfe440c835046a9', credential: 'pO/4UnRMfAXB+/iA' },
+      { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username: '1c5bbb67fdfe440c835046a9', credential: 'pO/4UnRMfAXB+/iA' },
+      { urls: 'turn:global.relay.metered.ca:443', username: '1c5bbb67fdfe440c835046a9', credential: 'pO/4UnRMfAXB+/iA' },
+      { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username: '1c5bbb67fdfe440c835046a9', credential: 'pO/4UnRMfAXB+/iA' }
     ];
+
     const STATUS_RING_CLASSES = {
       online: 'ring-2 ring-discord-green',
       idle: 'ring-2 ring-amber-400',
@@ -651,35 +674,38 @@
       invisible: 'ring-2 ring-slate-500'
     };
 
+    const userPrefs = {
+      noiseSuppression: true,
+      echoCancellation: true,
+      voiceGain: 1,
+      pushNotifications: true,
+      compactMode: false,
+      emojiUsage: {},
+      accentColor: '#5865f2',
+      ringtoneHz: 587,
+      suspensions: {}
+    };
+
     let contextMenuMessageId = null;
     let activeTouchMessageId = null;
     let draftPfpDataUrl = null;
     let draftServerIconDataUrl = null;
     let voiceAudioCtx = null;
+    let voiceGainNode = null;
     let ringtoneTimer = null;
     let ringtoneCtx = null;
     let pendingConfirmCallback = null;
-    let inviteMode = 'dm';
-    let inviteTargetUid = null;
     let voiceHeartbeatTimer = null;
     let voiceSignalPollTimer = null;
-    let guestCounter = 1;
-    let userPrefs = {
-      noiseSuppression: true,
-      echoCancellation: true,
-      voiceGain: 1,
-      emojiUsage: {}
-    };
-    let appDevConfig = {
-      appTitle: 'Coolcord — the coolest chat platform',
-      accentColor: '#5865f2',
-      suspensions: {}
-    };
     const peerConnections = new Map();
     const remoteAudioEls = new Map();
     const processedSignalIds = new Set();
     const pendingIceCandidates = new Map();
+    const voiceJoinOrder = new Map();
     let voiceSyncInFlight = false;
+    let emojiPickerCallback = null;
+    let voiceStageOpen = false;
+    let lastKnownMsgCount = 0;
 
     const state = {
       authMode: 'register',
@@ -720,8 +746,38 @@
       dmCall: { phase: 'idle', callId: null, peerUid: null, channelId: null, isCaller: false },
       memberSidebarOpen: false,
       selectedColor: AVATAR_COLORS[0],
-      storageAlert: null
+      storageAlert: null,
+      unreadByScope: {}
     };
+
+    function loadPrefs() {
+      try {
+        const raw = localStorage.getItem(PREFS_KEY);
+        if (!raw) return;
+        const p = JSON.parse(raw);
+        if (p && typeof p === 'object') Object.assign(userPrefs, p);
+      } catch (_) {}
+    }
+    function savePrefs() {
+      try { localStorage.setItem(PREFS_KEY, JSON.stringify(userPrefs)); } catch (_) {}
+    }
+    function recordEmojiUsage(emoji) {
+      userPrefs.emojiUsage[emoji] = (userPrefs.emojiUsage[emoji] || 0) + 1;
+      savePrefs();
+    }
+    function isGuestUser(u = state.user) {
+      return !!u?.isGuest;
+    }
+    function getEffectiveStatus(u = state.user) {
+      if (!u) return 'invisible';
+      if (isGuestUser(u)) return 'invisible';
+      const base = u.status || 'online';
+      if (base === 'dnd') return 'dnd';
+      if (base === 'idle') return 'idle';
+      if (base === 'invisible') return 'invisible';
+      if (document.hidden || !document.hasFocus()) return 'idle';
+      return 'online';
+    }
 
     function showToast(msg) {
       const el = document.getElementById('toast');
@@ -731,6 +787,27 @@
       showToast._t = setTimeout(() => el.classList.add('hidden'), 3000);
     }
 
+    function maybeNotify(title, body, isPing = false) {
+      if (!userPrefs.pushNotifications) return;
+      if (getEffectiveStatus() === 'dnd') return;
+      if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+        try { new Notification(title, { body }); } catch (_) {}
+      } else if (isPing) {
+        showToast(`${title}: ${body}`);
+      }
+    }
+
+    function openModal(id) {
+      const el = document.getElementById(id);
+      if (el) { el.classList.remove('hidden'); el.classList.add('flex'); }
+    }
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      if (el) { el.classList.add('hidden'); el.classList.remove('flex'); }
+    }
+    function escapeHtml(v) {
+      return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
     function openConfirmModal(title, message, okLabel, onConfirm) {
       document.getElementById('confirm-title').textContent = title;
       document.getElementById('confirm-message').textContent = message;
@@ -739,14 +816,9 @@
       openModal('confirm-modal');
     }
 
-    document.getElementById('confirm-cancel-btn').onclick = () => {
-      pendingConfirmCallback = null;
-      closeModal('confirm-modal');
-    };
+    document.getElementById('confirm-cancel-btn').onclick = () => { pendingConfirmCallback = null; closeModal('confirm-modal'); };
     document.getElementById('confirm-ok-btn').onclick = () => {
-      const fn = pendingConfirmCallback;
-      pendingConfirmCallback = null;
-      closeModal('confirm-modal');
+      const fn = pendingConfirmCallback; pendingConfirmCallback = null; closeModal('confirm-modal');
       if (typeof fn === 'function') fn();
     };
 
@@ -773,14 +845,9 @@
         if (res.status === 204) return true;
         const text = await res.text();
         if (!text || !text.trim()) return true;
-        try {
-          return JSON.parse(text);
-        } catch (_) {
-          return true;
-        }
+        try { return JSON.parse(text); } catch (_) { return true; }
       } catch (err) {
-        const isAbort = err?.name === 'AbortError';
-        return { __error: true, status: 0, message: isAbort ? 'Request timed out' : (err?.message || 'Network error') };
+        return { __error: true, status: 0, message: err?.name === 'AbortError' ? 'Request timed out' : (err?.message || 'Network error') };
       }
     }
 
@@ -788,7 +855,6 @@
       const m = String(errMsg || '').match(/Could not find the '([^']+)' column/);
       return m ? m[1] : null;
     }
-
     function extractNotNullColumn(errMsg) {
       const m = String(errMsg || '').match(/null value in column "([^"]+)"/);
       return m ? m[1] : null;
@@ -804,10 +870,7 @@
         });
         if (!res?.__error) return { ok: true };
         const missingCol = extractMissingColumn(res.message);
-        if (missingCol && Object.prototype.hasOwnProperty.call(payload, missingCol)) {
-          delete payload[missingCol];
-          continue;
-        }
+        if (missingCol && Object.prototype.hasOwnProperty.call(payload, missingCol)) { delete payload[missingCol]; continue; }
         const nullCol = extractNotNullColumn(res.message);
         if (nullCol) {
           if (nullCol.includes('author')) payload[nullCol] = payload.author || payload.author_name || 'User';
@@ -822,78 +885,8 @@
       return { ok: false, error: 'Schema retry limit reached' };
     }
 
-    function isGuestUser(u = state.user) {
-      return !!u?.isGuest;
-    }
-
-    function getEffectiveStatus(u = state.user) {
-      if (!u) return 'invisible';
-      if (isGuestUser(u)) return 'invisible';
-      const base = u.status || 'online';
-      if (base === 'dnd') return 'dnd';
-      if (base === 'idle') return 'idle';
-      if (base === 'invisible') return 'invisible';
-      return document.hidden ? 'idle' : 'online';
-    }
-
-    function isGifUrl(text) {
-      return /^https?:\/\/\S+\.(gif|webp)(\?\S*)?$/i.test(String(text || '').trim()) || /tenor\.com|giphy\.com/i.test(String(text || ''));
-    }
-
-    function recordEmojiUsage(emoji) {
-      userPrefs.emojiUsage[emoji] = (userPrefs.emojiUsage[emoji] || 0) + 1;
-    }
-
-    function renderEmojiRack(onPick) {
-      const rack = document.getElementById('emoji-rack-popup');
-      const top = Object.entries(userPrefs.emojiUsage)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 5)
-        .map(([e]) => e);
-      const makeBtn = e => `<button type="button" data-pick-emoji="${e}" class="p-1.5 rounded hover:bg-discord-hover text-base">${e}</button>`;
-      rack.innerHTML = `
-        ${top.length ? `<div class="text-[10px] font-bold uppercase text-discord-muted">Most Used</div><div class="flex gap-1 flex-wrap">${top.map(makeBtn).join('')}</div>` : ''}
-        <div class="text-[10px] font-bold uppercase text-discord-muted">All Emojis</div>
-        <div class="grid grid-cols-7 gap-1">${EMOJI_CATALOG.map(makeBtn).join('')}</div>`;
-      rack.querySelectorAll('[data-pick-emoji]').forEach(btn => {
-        btn.onclick = () => {
-          const emoji = btn.dataset.pickEmoji;
-          recordEmojiUsage(emoji);
-          rack.classList.add('hidden');
-          onPick(emoji);
-        };
-      });
-      rack.classList.remove('hidden');
-    }
-
-    function renderGifPopup() {
-      const popup = document.getElementById('gif-search-popup');
-      popup.innerHTML = `
-        <input id="gif-query-input" type="search" placeholder="Filter GIFs or paste URL..." class="w-full rounded bg-discord-rail border border-discord-border px-2.5 py-1.5 text-xs text-white" />
-        <div id="gif-results" class="grid grid-cols-2 gap-1.5"></div>`;
-      const input = popup.querySelector('#gif-query-input');
-      const results = popup.querySelector('#gif-results');
-      const draw = () => {
-        const q = input.value.trim().toLowerCase();
-        const items = GIF_PRESETS.filter(g => !q || g.title.toLowerCase().includes(q) || g.url.toLowerCase().includes(q));
-        results.innerHTML = items.map(g => `<button type="button" data-gif="${escapeHtml(g.url)}" class="rounded overflow-hidden border border-discord-border bg-discord-rail p-1 text-left"><img src="${escapeHtml(g.url)}" alt="${escapeHtml(g.title)}" class="w-full h-20 object-cover rounded" /><div class="text-[10px] text-white truncate mt-1">${escapeHtml(g.title)}</div></button>`).join('');
-        results.querySelectorAll('[data-gif]').forEach(btn => {
-          btn.onclick = () => {
-            const url = btn.dataset.gif;
-            popup.classList.add('hidden');
-            const inp = document.getElementById('message-input');
-            inp.value = url;
-            document.getElementById('message-form').requestSubmit();
-          };
-        });
-      };
-      input.oninput = draw;
-      draw();
-      popup.classList.remove('hidden');
-    }
-
     async function syncProfileToSupabase(u) {
-      if (!u || !u.uid) return;
+      if (!u || !u.uid || isGuestUser(u)) return;
       const row = {
         uid: u.uid,
         display_name: u.displayName || u.username,
@@ -903,7 +896,7 @@
         password_salt: u.passwordSalt || '',
         password_hash: u.passwordHash || '',
         iterations: u.iterations || 250000,
-        status: u.status || 'online',
+        status: getEffectiveStatus(u),
         avatar_url: u.avatarUrl || null,
         is_verified_owner: !!u.isVerifiedOwner
       };
@@ -944,7 +937,7 @@
     }
 
     async function syncFriendLinkToSupabase(req) {
-      if (!req || !req.id) return;
+      if (!req || !req.id || isGuestUser()) return;
       const res = await upsertWithSchemaFallback('friend_links', {
         id: req.id,
         from_uid: req.fromUid,
@@ -991,25 +984,15 @@
         headers: { Prefer: 'return=minimal' },
         body: JSON.stringify(row)
       });
-      if (res?.__error) {
-        const errText = `${res.status}: ${res.message}`;
-        console.warn('Voice signal error:', errText, row);
-        showToast(`Call signal failed (${errText})`);
-      }
+      if (res?.__error) showToast(`Call signal failed (${res.status}: ${res.message})`);
     }
 
     function closePeerConnections() {
-      for (const pc of peerConnections.values()) {
-        try { pc.close(); } catch (_) {}
-      }
+      for (const pc of peerConnections.values()) { try { pc.close(); } catch (_) {} }
       peerConnections.clear();
       pendingIceCandidates.clear();
       for (const audio of remoteAudioEls.values()) {
-        try {
-          audio.pause();
-          audio.srcObject = null;
-          audio.remove();
-        } catch (_) {}
+        try { audio.pause(); audio.srcObject = null; audio.remove(); } catch (_) {}
       }
       remoteAudioEls.clear();
     }
@@ -1017,22 +1000,13 @@
     function cleanupPeerConnection(peerUid) {
       const pc = peerConnections.get(peerUid);
       if (pc) {
-        try {
-          pc.ontrack = null;
-          pc.onicecandidate = null;
-          pc.onconnectionstatechange = null;
-          pc.close();
-        } catch (_) {}
+        try { pc.ontrack = null; pc.onicecandidate = null; pc.onconnectionstatechange = null; pc.close(); } catch (_) {}
         peerConnections.delete(peerUid);
       }
       pendingIceCandidates.delete(peerUid);
       const audio = remoteAudioEls.get(peerUid);
       if (audio) {
-        try {
-          audio.pause();
-          audio.srcObject = null;
-          audio.remove();
-        } catch (_) {}
+        try { audio.pause(); audio.srcObject = null; audio.remove(); } catch (_) {}
         remoteAudioEls.delete(peerUid);
       }
     }
@@ -1042,28 +1016,15 @@
       if (!queue || !queue.length || !pc.remoteDescription) return;
       pendingIceCandidates.delete(peerUid);
       for (const cand of queue) {
-        try {
-          await pc.addIceCandidate(new RTCIceCandidate(cand));
-        } catch (_) {}
+        try { await pc.addIceCandidate(new RTCIceCandidate(cand)); } catch (_) {}
       }
     }
 
     async function createPeerConnection(peerUid, channelId, isCaller) {
       if (peerConnections.has(peerUid)) {
         const existing = peerConnections.get(peerUid);
-        if (existing.connectionState === 'closed' || existing.connectionState === 'failed') {
-          cleanupPeerConnection(peerUid);
-        } else {
-          if (state.voice.stream) {
-            const senders = existing.getSenders();
-            for (const track of state.voice.stream.getAudioTracks()) {
-              if (!senders.some(s => s.track && s.track.id === track.id)) {
-                try { existing.addTrack(track, state.voice.stream); } catch (_) {}
-              }
-            }
-          }
-          return existing;
-        }
+        if (existing.connectionState === 'closed' || existing.connectionState === 'failed') cleanupPeerConnection(peerUid);
+        else return existing;
       }
       const pc = new RTCPeerConnection({
         iceCandidatePoolSize: 10,
@@ -1071,30 +1032,10 @@
           ...CUSTOM_ICE_SERVERS,
           { urls: 'stun:stun.l.google.com:19302' },
           { urls: 'stun:stun1.l.google.com:19302' },
-          { urls: 'stun:stun.cloudflare.com:3478' },
-          {
-            urls: [
-              'turn:openrelay.metered.ca:80',
-              'turn:openrelay.metered.ca:443',
-              'turn:openrelay.metered.ca:443?transport=tcp'
-            ],
-            username: 'openrelayproject',
-            credential: 'openrelayproject'
-          },
-          {
-            urls: [
-              'turn:a.relay.metered.ca:80',
-              'turn:a.relay.metered.ca:443',
-              'turn:a.relay.metered.ca:443?transport=tcp'
-            ],
-            username: 'openrelayproject',
-            credential: 'openrelayproject'
-          }
+          { urls: 'stun:stun.cloudflare.com:3478' }
         ]
       });
       peerConnections.set(peerUid, pc);
-      let sawRelayCandidate = false;
-      let failedToastShown = false;
 
       pc.ontrack = event => {
         const stream = event.streams?.[0] || (event.track ? new MediaStream([event.track]) : null);
@@ -1112,57 +1053,24 @@
           host.appendChild(audio);
           remoteAudioEls.set(peerUid, audio);
         }
-        if (audio.srcObject !== stream) {
-          audio.srcObject = stream;
-        }
+        if (audio.srcObject !== stream) audio.srcObject = stream;
         audio.muted = false;
         audio.volume = 1;
-        const tryPlay = () => {
-          audio.muted = false;
-          audio.volume = 1;
-          return audio.play().catch(() => {});
-        };
-        tryPlay();
-        const resume = () => {
-          tryPlay();
-          document.removeEventListener('pointerdown', resume);
-          document.removeEventListener('keydown', resume);
-        };
-        document.addEventListener('pointerdown', resume, { once: true });
-        document.addEventListener('keydown', resume, { once: true });
+        audio.play().catch(() => {});
       };
 
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'connected') {
-          showToast('Voice connected!');
-        } else if (pc.connectionState === 'failed' && !failedToastShown) {
-          failedToastShown = true;
-          showToast(sawRelayCandidate
-            ? 'Voice connection failed (TURN relay unreachable).'
-            : 'Voice connection failed (no TURN relay candidate; add real TURN credentials).');
-          cleanupPeerConnection(peerUid);
-        }
-      };
-
-      pc.oniceconnectionstatechange = () => {
-        if (pc.iceConnectionState === 'failed') {
-          try { pc.restartIce(); } catch (_) {}
-        }
+        if (pc.connectionState === 'connected') showToast('Voice connected!');
+        else if (pc.connectionState === 'failed') cleanupPeerConnection(peerUid);
       };
 
       pc.onicecandidate = event => {
-        if (event.candidate) {
-          if (event.candidate.type === 'relay') sawRelayCandidate = true;
-          sendVoiceSignal(peerUid, channelId, 'candidate', event.candidate.toJSON());
-        }
+        if (event.candidate) sendVoiceSignal(peerUid, channelId, 'candidate', event.candidate.toJSON());
       };
 
-      if (state.voice.stream) {
-        const senders = pc.getSenders();
+      if (state.voice.stream && !isGuestUser()) {
         for (const track of state.voice.stream.getAudioTracks()) {
-          if (!senders.some(s => s.track && s.track.id === track.id)) {
-            try { pc.addTrack(track, state.voice.stream); } catch (_) {}
-          }
+          try { pc.addTrack(track, state.voice.stream); } catch (_) {}
         }
       }
 
@@ -1181,16 +1089,16 @@
 
     function startDefaultRingtone() {
       stopDefaultRingtone();
-      if (getEffectiveStatus(state.user) === 'dnd' || document.hidden) return;
+      if (getEffectiveStatus() === 'dnd' || document.hidden) return;
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return;
         ringtoneCtx = new AudioCtx();
+        const hz = Number(userPrefs.ringtoneHz) || 587.33;
         const playBurst = () => {
-          if (!ringtoneCtx || ringtoneCtx.state === 'closed') return;
+          if (!ringtoneCtx || ringtoneCtx.state === 'closed' || document.hidden) return;
           const now = ringtoneCtx.currentTime;
-          const freqs = [587.33, 783.99];
-          freqs.forEach((f, idx) => {
+          [hz, hz * 1.33].forEach((f, idx) => {
             const osc = ringtoneCtx.createOscillator();
             const gain = ringtoneCtx.createGain();
             osc.type = 'sine';
@@ -1211,10 +1119,45 @@
 
     function stopDefaultRingtone() {
       if (ringtoneTimer) { clearInterval(ringtoneTimer); ringtoneTimer = null; }
-      if (ringtoneCtx) {
-        try { ringtoneCtx.close(); } catch (_) {}
-        ringtoneCtx = null;
+      if (ringtoneCtx) { try { ringtoneCtx.close(); } catch (_) {} ringtoneCtx = null; }
+    }
+
+    function renderVoiceStageTab() {
+      const tab = document.getElementById('voice-stage-tab');
+      const chId = state.voice.connectedChannelId;
+      if (!chId || !voiceStageOpen) {
+        tab.classList.add('hidden');
+        tab.classList.remove('max-h-[50vh]', 'overflow-y-auto');
+        return;
       }
+      const isDmCall = String(chId).startsWith('dmvc:');
+      tab.classList.remove('hidden');
+      tab.classList.toggle('max-h-[50vh]', isDmCall);
+      tab.classList.toggle('overflow-y-auto', isDmCall);
+      document.getElementById('voice-stage-title').textContent = document.getElementById('voice-channel-label').textContent || 'Voice Channel';
+      document.getElementById('stage-mute-btn').textContent = state.voice.muted ? 'Unmute' : 'Mute';
+
+      const cutoff = Date.now() - 25000;
+      const list = (state.voicePresence || []).filter(p => p.channel_id === chId && new Date(p.updated_at || 0).getTime() > cutoff);
+      if (state.user && !list.some(p => p.uid === state.user.uid)) {
+        list.push({ uid: state.user.uid, channel_id: chId, speaking: state.voice.speaking, muted: state.voice.muted });
+      }
+      list.sort((a, b) => (voiceJoinOrder.get(a.uid) || 0) - (voiceJoinOrder.get(b.uid) || 0));
+
+      const host = document.getElementById('voice-stage-participants');
+      host.innerHTML = '';
+      list.forEach(vp => {
+        const u = getUserByUid(vp.uid);
+        if (!u) return;
+        const label = getUserLabel(u);
+        const speaking = u.uid === state.user?.uid ? state.voice.speaking : !!vp.speaking;
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = `flex items-center gap-2 px-3 py-2 rounded-lg bg-discord-sidebar border ${speaking ? 'border-discord-green speaking-ring' : 'border-discord-border'}`;
+        card.innerHTML = `<span class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold text-white" style="background:${u.color}">${escapeHtml(label[0].toUpperCase())}</span><span class="text-xs font-semibold text-white">${escapeHtml(label)}</span>`;
+        card.onclick = () => openProfileModal(u.uid);
+        host.appendChild(card);
+      });
     }
 
     function renderDmCallModal() {
@@ -1226,8 +1169,7 @@
       }
       const peer = getUserByUid(call.peerUid);
       const label = peer ? getUserLabel(peer) : 'User';
-      const av = document.getElementById('dm-call-avatar');
-      renderAvatarContent(av, peer, label);
+      renderAvatarContent(document.getElementById('dm-call-avatar'), peer, label);
       document.getElementById('dm-call-peer-name').textContent = label;
       const isIncoming = call.phase === 'incoming';
       document.getElementById('dm-call-status').textContent = isIncoming ? 'Incoming voice call...' : 'Ringing...';
@@ -1255,16 +1197,64 @@
       const call = state.dmCall;
       if (!call || call.phase !== 'incoming') return;
       stopDefaultRingtone();
-      if (state.voice.connectedChannelId && state.voice.connectedChannelId !== call.channelId) {
-        leaveVoiceChannel(true);
-      }
+      if (state.voice.connectedChannelId) leaveVoiceChannel(true);
       state.dmCall = { ...call, phase: 'connected' };
       renderDmCallModal();
       await joinVoiceChannel({ id: call.channelId, name: `Call with ${getUserLabel(getUserByUid(call.peerUid)) || 'User'}` });
-      await sendVoiceSignal(call.peerUid, call.channelId, 'call-accept', {
-        callId: call.callId,
-        channelId: call.channelId
-      });
+      await sendVoiceSignal(call.peerUid, call.channelId, 'call-accept', { callId: call.callId, channelId: call.channelId });
+    }
+
+    function getUserByUid(uid) {
+      return state.users.find(u => u.uid === uid) || (state.user?.uid === uid ? state.user : null);
+    }
+    function getUserLabel(u) {
+      return u ? (u.displayName || u.username || u.uid) : 'User';
+    }
+    function isVerifiedOwnerSync(u) {
+      if (!u) return false;
+      const obj = typeof u === 'string' ? getUserByUid(u) : u;
+      return !!obj?.isVerifiedOwner;
+    }
+    function getCrownHtml(u) {
+      return isVerifiedOwnerSync(u) ? '<span title="Verified Owner" class="text-amber-300 text-xs">👑</span>' : '';
+    }
+    function renderAvatarContent(el, u, label) {
+      if (!el) return;
+      if (u?.avatarUrl) el.innerHTML = `<img src="${escapeHtml(u.avatarUrl)}" alt="" class="w-full h-full object-cover" />`;
+      else { el.style.background = u?.color || '#5865f2'; el.textContent = (label || 'U')[0].toUpperCase(); }
+    }
+    function getActiveServer() { return state.servers.find(s => s.id === state.activeServerId) || null; }
+    function isUserInServer(srv, uid = state.user?.uid) {
+      if (!srv || !uid) return false;
+      return srv.isDefault || srv.id === 'srv-1' || srv.ownerId === uid || (srv.memberIds || []).includes(uid);
+    }
+    function getUserServers(uid = state.user?.uid) { return state.servers.filter(s => isUserInServer(s, uid)); }
+    function ensureUserInServer(srv, uid = state.user?.uid) {
+      if (!srv || !uid) return;
+      srv.memberIds = Array.from(new Set([...(srv.memberIds || []), uid]));
+    }
+    function getCurrentScope() {
+      const srv = getActiveServer();
+      if (!srv) {
+        if (!state.user || !state.activeDmUid) return 'dm:none';
+        return `dm:${[state.user.uid, state.activeDmUid].sort().join('_')}`;
+      }
+      return `${srv.id}:${state.activeChannelId || srv.channels[0]?.id || 'ch-general'}`;
+    }
+    function getMaxFileBytesForContext() {
+      const srv = getActiveServer();
+      const ch = srv?.channels?.find(c => c.id === state.activeChannelId);
+      return ch?.name === 'media-lab' ? MEDIA_LAB_MAX_FILE_BYTES : DEFAULT_MAX_FILE_BYTES;
+    }
+    function parseServerInvite(text) {
+      if (!text || !text.startsWith(INVITE_PREFIX) || !text.endsWith(INVITE_SUFFIX)) return null;
+      try { return JSON.parse(text.slice(INVITE_PREFIX.length, -INVITE_SUFFIX.length)); } catch (_) { return null; }
+    }
+    function isGifUrl(text) {
+      return /^https?:\/\/\S+\.(?:gif)(?:\?\S*)?$/i.test(String(text || '').trim());
+    }
+    function formatMessageText(text) {
+      return escapeHtml(text).replace(/@([A-Za-z0-9_.-]+)/g, '<button type="button" data-mention-profile="$1" class="px-1 rounded bg-discord-brand/25 text-indigo-200 font-medium hover:underline">@$1</button>');
     }
 
     function renderSelfFooter() {
@@ -1276,7 +1266,7 @@
       const av = document.getElementById('self-avatar');
       av.className = `w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs text-white shrink-0 overflow-hidden ${STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online}`;
       renderAvatarContent(av, state.user, label);
-      document.getElementById('open-dev-menu-btn')?.classList.toggle('hidden', !isVerifiedOwnerSync(state.user));
+      document.getElementById('open-dev-menu-btn').classList.toggle('hidden', !isVerifiedOwnerSync(state.user));
 
       const incomingCount = (state.friendRequests || []).filter(r => r.toUid === state.user.uid && r.status === 'pending').length;
       const badge = document.getElementById('dm-request-badge');
@@ -1291,11 +1281,27 @@
         const active = state.activeServerId === srv.id;
         const btn = document.createElement('button');
         btn.title = srv.name;
-        btn.className = `w-12 h-12 rounded-2xl flex items-center justify-center font-bold text-sm transition-all shrink-0 overflow-hidden ${active ? 'bg-discord-brand text-white ring-2 ring-white' : 'bg-discord-sidebar text-discord-muted hover:bg-discord-brand hover:text-white'}`;
-        if (srv.iconUrl) btn.innerHTML = `<img src="${escapeHtml(srv.iconUrl)}" alt="" class="w-full h-full object-cover" />`;
+        btn.className = `relative w-12 h-12 rounded-2xl flex items-center justify-center font-bold text-sm transition-all shrink-0 overflow-visible ${active ? 'bg-discord-brand text-white ring-2 ring-white' : 'bg-discord-sidebar text-discord-muted hover:bg-discord-brand hover:text-white'}`;
+        if (srv.iconUrl) btn.innerHTML = `<img src="${escapeHtml(srv.iconUrl)}" alt="" class="w-full h-full object-cover rounded-2xl" />`;
         else btn.textContent = srv.name.slice(0, 2).toUpperCase();
+
+        const unread = state.unreadByScope[`srv:${srv.id}`] || { count: 0, pings: 0 };
+        if (unread.count > 0) {
+          const dot = document.createElement('span');
+          dot.className = 'absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-slate-500 text-white text-[10px] font-bold flex items-center justify-center';
+          dot.textContent = unread.count > 99 ? '99+' : String(unread.count);
+          btn.appendChild(dot);
+        }
+        if (unread.pings > 0) {
+          const pingDot = document.createElement('span');
+          pingDot.className = 'absolute -bottom-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-discord-red text-white text-[10px] font-bold flex items-center justify-center';
+          pingDot.textContent = unread.pings > 99 ? '99+' : String(unread.pings);
+          btn.appendChild(pingDot);
+        }
+
         btn.onclick = () => {
           state.activeServerId = srv.id;
+          delete state.unreadByScope[`srv:${srv.id}`];
           const firstText = srv.channels.find(c => c.type === 'text') || srv.channels[0];
           if (firstText) state.activeChannelId = firstText.id;
           savePersistedState();
@@ -1319,7 +1325,6 @@
         const incoming = (state.friendRequests || []).filter(r => r.toUid === state.user?.uid && r.status === 'pending');
         const outgoing = (state.friendRequests || []).filter(r => r.fromUid === state.user?.uid && r.status === 'pending');
         const myFriends = state.user ? (state.friends[state.user.uid] || []).filter(uid => !isBlocked(uid)) : [];
-        const myBlocked = state.user ? (state.blocked[state.user.uid] || []) : [];
 
         const tabs = document.createElement('div');
         tabs.className = 'grid grid-cols-3 gap-1 p-1 rounded-lg bg-discord-rail border border-discord-border text-[10px] font-semibold';
@@ -1327,9 +1332,7 @@
           <button type="button" data-dmtab="friends" class="py-1 rounded ${state.dmTab === 'friends' ? 'bg-discord-brand text-white' : 'text-discord-muted hover:text-white'}">Friends</button>
           <button type="button" data-dmtab="requests" class="py-1 rounded ${state.dmTab === 'requests' ? 'bg-discord-brand text-white' : 'text-discord-muted hover:text-white'}">Reqs (${incoming.length + outgoing.length})</button>
           <button type="button" data-dmtab="add" class="py-1 rounded ${state.dmTab === 'add' ? 'bg-discord-brand text-white' : 'text-discord-muted hover:text-white'}">Add</button>`;
-        tabs.querySelectorAll('[data-dmtab]').forEach(b => {
-          b.onclick = () => { state.dmTab = b.dataset.dmtab; renderSidebar(); };
-        });
+        tabs.querySelectorAll('[data-dmtab]').forEach(b => { b.onclick = () => { state.dmTab = b.dataset.dmtab; renderSidebar(); }; });
         list.appendChild(tabs);
 
         if (state.dmTab === 'add') {
@@ -1338,8 +1341,8 @@
           addBox.innerHTML = `
             <div class="text-[10px] font-bold uppercase tracking-wider text-discord-muted px-1">Add Friend by Username</div>
             <div class="flex gap-1">
-              <input id="add-friend-input" type="text" placeholder="@username" class="flex-1 min-w-0 rounded bg-discord-rail border border-discord-border px-2 py-1.5 text-xs text-white placeholder-discord-muted focus:outline-none focus:border-discord-brand" />
-              <button type="submit" class="px-2.5 py-1.5 rounded bg-discord-green hover:bg-emerald-500 text-white text-[11px] font-semibold">Send</button>
+              <input id="add-friend-input" type="text" placeholder="@username" class="flex-1 min-w-0 rounded bg-discord-rail border border-discord-border px-2 py-1.5 text-xs text-white" />
+              <button type="submit" class="px-2.5 py-1.5 rounded bg-discord-green text-white text-[11px] font-semibold">Send</button>
             </div>`;
           addBox.onsubmit = e => {
             e.preventDefault();
@@ -1348,129 +1351,48 @@
             const target = state.users.find(u => u.usernameLower === raw);
             if (!target) return showToast(`User @${raw} not found.`);
             if (target.uid === state.user.uid) return showToast('You cannot add yourself.');
-            if (isBlocked(target.uid)) return showToast('Unblock this user first.');
             sendFriendRequest(target.uid);
             addBox.querySelector('#add-friend-input').value = '';
           };
           list.appendChild(addBox);
-
-          if (myBlocked.length) {
-            const bh = document.createElement('div');
-            bh.className = 'px-2 pt-2 text-[10px] font-bold uppercase tracking-wider text-discord-muted';
-            bh.textContent = `Blocked (${myBlocked.length})`;
-            list.appendChild(bh);
-            myBlocked.forEach(bUid => {
-              const bu = getUserByUid(bUid);
-              const row = document.createElement('div');
-              row.className = 'flex items-center justify-between px-2 py-1.5 rounded bg-discord-rail border border-discord-border text-xs';
-              row.innerHTML = `<span class="truncate text-discord-muted">${escapeHtml(bu ? getUserLabel(bu) : bUid)}</span><button type="button" class="px-1.5 py-0.5 rounded bg-discord-sidebar text-white text-[10px]">Unblock</button>`;
-              row.querySelector('button').onclick = () => unblockUser(bUid);
-              list.appendChild(row);
-            });
-          }
         } else if (state.dmTab === 'requests') {
-          const ih = document.createElement('div');
-          ih.className = 'px-2 pt-1 text-[10px] font-bold uppercase tracking-wider text-amber-300';
-          ih.textContent = `Incoming (${incoming.length})`;
-          list.appendChild(ih);
-          if (!incoming.length) {
-            const empty = document.createElement('div');
-            empty.className = 'px-2 text-xs text-discord-muted';
-            empty.textContent = 'No incoming requests.';
-            list.appendChild(empty);
-          }
           incoming.forEach(r => {
             const fromUser = getUserByUid(r.fromUid);
             const row = document.createElement('div');
             row.className = 'flex items-center justify-between gap-1 px-2 py-1.5 rounded bg-discord-rail border border-discord-border text-xs';
-            row.innerHTML = `
-              <span class="truncate text-white font-medium">${escapeHtml(fromUser ? getUserLabel(fromUser) : r.fromUid)}</span>
-              <div class="flex gap-1 shrink-0">
-                <button type="button" data-acc class="px-1.5 py-0.5 rounded bg-discord-green text-white text-[10px] font-semibold">Accept</button>
-                <button type="button" data-dec class="px-1.5 py-0.5 rounded bg-discord-red/25 text-red-300 text-[10px] font-semibold">✕</button>
-              </div>`;
+            row.innerHTML = `<button type="button" class="truncate text-white font-medium text-left">${escapeHtml(fromUser ? getUserLabel(fromUser) : r.fromUid)}</button><div class="flex gap-1 shrink-0"><button type="button" data-acc class="px-1.5 py-0.5 rounded bg-discord-green text-white text-[10px]">Accept</button><button type="button" data-dec class="px-1.5 py-0.5 rounded bg-discord-red/25 text-red-300 text-[10px]">✕</button></div>`;
+            row.querySelector('button:first-child').onclick = () => openProfileModal(r.fromUid);
             row.querySelector('[data-acc]').onclick = () => acceptFriendRequest(r.id);
             row.querySelector('[data-dec]').onclick = () => declineFriendRequest(r.id);
             list.appendChild(row);
           });
-
-          const oh = document.createElement('div');
-          oh.className = 'px-2 pt-2 text-[10px] font-bold uppercase tracking-wider text-discord-muted';
-          oh.textContent = `Outgoing (${outgoing.length})`;
-          list.appendChild(oh);
-          if (!outgoing.length) {
-            const empty = document.createElement('div');
-            empty.className = 'px-2 text-xs text-discord-muted';
-            empty.textContent = 'No outgoing requests.';
-            list.appendChild(empty);
-          }
-          outgoing.forEach(r => {
-            const toUser = getUserByUid(r.toUid);
-            const row = document.createElement('div');
-            row.className = 'flex items-center justify-between gap-1 px-2 py-1.5 rounded bg-discord-rail border border-discord-border text-xs';
-            row.innerHTML = `
-              <span class="truncate text-discord-muted">${escapeHtml(toUser ? getUserLabel(toUser) : r.toUid)}</span>
-              <button type="button" class="px-1.5 py-0.5 rounded bg-discord-sidebar hover:bg-discord-red text-white text-[10px] font-semibold shrink-0">Cancel</button>`;
-            row.querySelector('button').onclick = () => cancelFriendRequest(r.id);
-            list.appendChild(row);
-          });
         } else {
-          const fl = document.createElement('div');
-          fl.className = 'px-2 pt-1 text-[11px] font-bold uppercase tracking-wider text-discord-muted';
-          fl.textContent = `Friends (${myFriends.length})`;
-          list.appendChild(fl);
-
           myFriends.forEach(fUid => {
             const u = getUserByUid(fUid);
             if (!u) return;
             const labelText = getUserLabel(u);
-            const status = u.status || 'online';
+            const status = getEffectiveStatus(u);
+            const unread = state.unreadByScope[`dm:${fUid}`] || { count: 0, pings: 0 };
             const row = document.createElement('div');
             row.className = `flex items-center gap-1 px-1.5 py-1 rounded-md ${state.activeDmUid === u.uid ? 'bg-discord-active text-white' : 'text-discord-muted hover:bg-discord-hover hover:text-white'}`;
             row.innerHTML = `
-              <button type="button" class="flex-1 flex items-center gap-2 min-w-0 text-left text-sm">
-                <span class="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0 overflow-hidden ${STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online}" style="background:${u.color}">
-                  ${u.avatarUrl ? `<img src="${escapeHtml(u.avatarUrl)}" alt="" class="w-full h-full object-cover" />` : escapeHtml(labelText[0].toUpperCase())}
-                </span>
+              <button type="button" data-open-pf class="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0 overflow-hidden ${STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online}" style="background:${u.color}">${escapeHtml(labelText[0].toUpperCase())}</button>
+              <button type="button" data-open-dm class="flex-1 flex items-center gap-1.5 min-w-0 text-left text-sm truncate">
                 <span class="truncate">${escapeHtml(labelText)}</span>
+                ${unread.count ? `<span class="px-1.5 rounded-full bg-slate-500 text-white text-[10px]">${unread.count > 99 ? '99+' : unread.count}</span>` : ''}
+                ${unread.pings ? `<span class="px-1.5 rounded-full bg-discord-red text-white text-[10px]">${unread.pings > 99 ? '99+' : unread.pings}</span>` : ''}
               </button>
-              <button type="button" title="View profile" class="px-1.5 py-0.5 rounded bg-discord-sidebar hover:bg-discord-hover text-discord-muted hover:text-white text-[10px] font-semibold shrink-0">Profile</button>
-              <button type="button" title="Invite to server" class="px-1.5 py-0.5 rounded bg-discord-brand/25 hover:bg-discord-brand text-indigo-200 hover:text-white text-[10px] font-semibold shrink-0">Invite</button>`;
-            const btns = row.querySelectorAll('button');
-            btns[0].onclick = () => {
+              <button type="button" class="px-1.5 py-0.5 rounded bg-discord-brand/25 text-indigo-200 text-[10px] font-semibold shrink-0">Invite</button>`;
+            row.querySelector('[data-open-pf]').onclick = () => openProfileModal(u.uid);
+            row.querySelector('[data-open-dm]').onclick = () => {
               state.activeDmUid = u.uid;
+              delete state.unreadByScope[`dm:${u.uid}`];
               setMobileChannelsDrawer(false);
               savePersistedState();
               renderAll();
             };
-            btns[1].onclick = () => openProfileModal(u.uid);
-            btns[2].onclick = () => inviteFriendToServer(u.uid);
+            row.querySelector('button:last-child').onclick = () => inviteFriendToServer(u.uid);
             list.appendChild(row);
-          });
-
-          const allLabel = document.createElement('div');
-          allLabel.className = 'px-2 pt-2 text-[11px] font-bold uppercase tracking-wider text-discord-muted';
-          allLabel.textContent = 'All Users';
-          list.appendChild(allLabel);
-
-          state.users.filter(u => u.uid !== state.user?.uid && !isBlocked(u.uid)).forEach(u => {
-            const btn = document.createElement('button');
-            const active = state.activeDmUid === u.uid;
-            const labelText = getUserLabel(u);
-            const status = u.status || 'online';
-            btn.className = `w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm ${active ? 'bg-discord-active text-white' : 'text-discord-muted hover:bg-discord-hover hover:text-white'}`;
-            btn.innerHTML = `
-              <span class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 overflow-hidden ${STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online}" style="background:${u.color}">
-                ${u.avatarUrl ? `<img src="${escapeHtml(u.avatarUrl)}" alt="" class="w-full h-full object-cover" />` : escapeHtml(labelText[0].toUpperCase())}
-              </span>
-              <span class="truncate">${escapeHtml(labelText)}</span>`;
-            btn.onclick = () => {
-              state.activeDmUid = u.uid;
-              setMobileChannelsDrawer(false);
-              savePersistedState();
-              renderAll();
-            };
-            list.appendChild(btn);
           });
         }
         return;
@@ -1481,75 +1403,59 @@
       gear.textContent = canManage ? 'Settings' : 'Leave';
       gear.classList.remove('hidden');
 
-      const textCh = srv.channels.filter(c => c.type === 'text');
-      const voiceCh = srv.channels.filter(c => c.type === 'voice');
+      srv.channels.filter(c => c.type === 'text').forEach(ch => {
+        const btn = document.createElement('button');
+        const active = state.activeChannelId === ch.id;
+        btn.className = `w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-sm ${active ? 'bg-discord-active text-white font-medium' : 'text-discord-muted hover:bg-discord-hover hover:text-white'}`;
+        btn.innerHTML = `<span class="text-discord-muted">#</span><span class="truncate">${escapeHtml(ch.name)}</span>`;
+        btn.onclick = () => { state.activeChannelId = ch.id; setMobileChannelsDrawer(false); savePersistedState(); renderAll(); };
+        list.appendChild(btn);
+      });
 
-      if (textCh.length) {
-        const h = document.createElement('div');
-        h.className = 'px-2 text-[11px] font-bold uppercase tracking-wider text-discord-muted';
-        h.textContent = 'Text Channels';
-        list.appendChild(h);
-        textCh.forEach(ch => {
-          const btn = document.createElement('button');
-          const active = state.activeChannelId === ch.id;
-          btn.className = `w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-sm ${active ? 'bg-discord-active text-white font-medium' : 'text-discord-muted hover:bg-discord-hover hover:text-white'}`;
-          btn.innerHTML = `<span class="text-discord-muted">#</span><span class="truncate">${escapeHtml(ch.name)}</span>`;
-          btn.onclick = () => { state.activeChannelId = ch.id; setMobileChannelsDrawer(false); savePersistedState(); renderAll(); };
-          list.appendChild(btn);
+      srv.channels.filter(c => c.type === 'voice').forEach(ch => {
+        const connected = state.voice.connectedChannelId === ch.id;
+        const wrap = document.createElement('div');
+        const btn = document.createElement('button');
+        btn.className = `w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-sm ${connected ? 'bg-discord-green/20 text-white font-medium' : 'text-discord-muted hover:bg-discord-hover hover:text-white'}`;
+        btn.innerHTML = `<span class="truncate">🔊 ${escapeHtml(ch.name)}</span>${connected ? '<span class="text-[10px] text-discord-green font-bold">LIVE</span>' : ''}`;
+        btn.onclick = () => {
+          if (connected) { voiceStageOpen = !voiceStageOpen; renderVoiceStageTab(); }
+          else joinVoiceChannel(ch);
+        };
+        wrap.appendChild(btn);
+
+        const cutoff = Date.now() - 25000;
+        const participants = (state.voicePresence || []).filter(p => p.channel_id === ch.id && new Date(p.updated_at || 0).getTime() > cutoff);
+        if (connected && state.user && !participants.some(p => p.uid === state.user.uid)) {
+          participants.push({ uid: state.user.uid, channel_id: ch.id, speaking: state.voice.speaking, muted: state.voice.muted });
+        }
+        participants.sort((a, b) => (voiceJoinOrder.get(a.uid) || 0) - (voiceJoinOrder.get(b.uid) || 0));
+
+        participants.forEach(vp => {
+          const u = getUserByUid(vp.uid);
+          if (!u) return;
+          const isSelf = u.uid === state.user?.uid;
+          const speaking = isSelf ? state.voice.speaking : !!vp.speaking;
+          const lvl = speaking ? (isSelf ? Math.min(1, Math.max(0.25, state.voice.loudness || 0)) : 0.65) : 0;
+          const label = getUserLabel(u);
+          const vcRow = document.createElement('button');
+          vcRow.type = 'button';
+          vcRow.className = 'w-full flex items-center gap-2 pl-7 pr-2 py-1 text-xs hover:bg-discord-hover/60 rounded text-left';
+          const colorStyle = lvl > 0
+            ? `color: rgb(${Math.round(52 + lvl * 80)}, ${Math.round(211 + lvl * 44)}, ${Math.round(153 + lvl * 50)});`
+            : 'color: rgba(242,243,245,0.78);';
+          vcRow.innerHTML = `<span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0 ${lvl > 0 ? 'speaking-ring' : ''}" style="background:${u.color}">${escapeHtml(label[0].toUpperCase())}</span><span class="truncate font-medium" style="${colorStyle}">${escapeHtml(label)}</span>${getCrownHtml(u)}`;
+          vcRow.onclick = () => openProfileModal(u.uid);
+          wrap.appendChild(vcRow);
         });
-      }
-
-      if (voiceCh.length) {
-        const h = document.createElement('div');
-        h.className = 'px-2 pt-2 text-[11px] font-bold uppercase tracking-wider text-discord-muted';
-        h.textContent = 'Voice Channels';
-        list.appendChild(h);
-        voiceCh.forEach(ch => {
-          const connected = state.voice.connectedChannelId === ch.id;
-          const wrap = document.createElement('div');
-          const btn = document.createElement('button');
-          btn.className = `w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-sm ${connected ? 'bg-discord-green/20 text-white font-medium' : 'text-discord-muted hover:bg-discord-hover hover:text-white'}`;
-          btn.innerHTML = `<span class="truncate">🔊 ${escapeHtml(ch.name)}</span>${connected ? '<span class="text-[10px] text-discord-green font-bold">LIVE</span>' : ''}`;
-          btn.onclick = () => joinVoiceChannel(ch);
-          wrap.appendChild(btn);
-
-          const cutoff = Date.now() - 25000;
-          const participants = (state.voicePresence || []).filter(p => p.channel_id === ch.id && new Date(p.updated_at || 0).getTime() > cutoff);
-          if (connected && state.user && !participants.some(p => p.uid === state.user.uid)) {
-            participants.push({ uid: state.user.uid, channel_id: ch.id, speaking: state.voice.speaking, muted: state.voice.muted });
-          }
-
-          participants.forEach(vp => {
-            const u = getUserByUid(vp.uid);
-            if (!u) return;
-            const isSelf = u.uid === state.user?.uid;
-            const speaking = isSelf ? state.voice.speaking : !!vp.speaking;
-            const lvl = speaking ? (isSelf ? Math.min(1, Math.max(0.25, state.voice.loudness || 0)) : 0.65) : 0;
-            const label = getUserLabel(u);
-            const vcRow = document.createElement('button');
-            vcRow.type = 'button';
-            vcRow.className = 'w-full flex items-center gap-2 pl-7 pr-2 py-1 text-xs hover:bg-discord-hover/60 rounded text-left';
-            const status = u.status || 'online';
-            const nameStyle = lvl > 0 ? `color: rgb(${Math.round(52 + lvl * 80)}, ${Math.round(211 + lvl * 44)}, ${Math.round(153 + lvl * 50)});` : '';
-            vcRow.innerHTML = `
-              <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0 overflow-hidden ${lvl > 0 ? 'speaking-ring' : (STATUS_RING_CLASSES[status] || '')}" style="background:${u.color}">
-                ${u.avatarUrl ? `<img src="${escapeHtml(u.avatarUrl)}" alt="" class="w-full h-full object-cover" />` : escapeHtml(label[0].toUpperCase())}
-              </span>
-              <span class="truncate font-medium" style="${nameStyle}">${escapeHtml(label)}</span>
-              ${getCrownHtml(u)}`;
-            vcRow.onclick = () => openProfileModal(u.uid);
-            wrap.appendChild(vcRow);
-          });
-          list.appendChild(wrap);
-        });
-      }
+        list.appendChild(wrap);
+      });
     }
 
     async function syncWebRtcMesh() {
       const chId = state.voice.connectedChannelId;
       if (!state.user?.uid || voiceSyncInFlight) return;
       voiceSyncInFlight = true;
-
       try {
         const signals = await sbFetch(`voice_signals?to_uid=eq.${encodeURIComponent(state.user.uid)}&order=created_at.asc&limit=50`);
         if (Array.isArray(signals)) {
@@ -1560,22 +1466,15 @@
               await sbFetch(`voice_signals?id=eq.${encodeURIComponent(sig.id)}`, { method: 'DELETE' });
               continue;
             }
-
             if (sig.kind === 'call-invite') {
               if (state.dmCall.phase === 'idle') {
-                state.dmCall = {
-                  phase: 'incoming',
-                  callId: sig.payload?.callId || sig.id,
-                  peerUid: sig.from_uid,
-                  channelId: sig.channel_id,
-                  isCaller: false
-                };
+                state.dmCall = { phase: 'incoming', callId: sig.payload?.callId || sig.id, peerUid: sig.from_uid, channelId: sig.channel_id, isCaller: false };
                 renderDmCallModal();
+                maybeNotify('Incoming Call', `${getUserLabel(getUserByUid(sig.from_uid)) || 'User'} is calling you.`, true);
               }
               await sbFetch(`voice_signals?id=eq.${encodeURIComponent(sig.id)}`, { method: 'DELETE' });
               continue;
             }
-
             if (sig.kind === 'call-accept') {
               if (state.dmCall.phase === 'outgoing' && state.dmCall.peerUid === sig.from_uid) {
                 const targetChannelId = sig.payload?.channelId || sig.channel_id || state.dmCall.channelId;
@@ -1587,93 +1486,59 @@
               await sbFetch(`voice_signals?id=eq.${encodeURIComponent(sig.id)}`, { method: 'DELETE' });
               continue;
             }
-
             if (sig.kind === 'call-decline' || sig.kind === 'call-cancel' || sig.kind === 'call-end') {
               if (state.dmCall.peerUid === sig.from_uid) {
                 stopDefaultRingtone();
                 if (state.dmCall.phase === 'connected') leaveVoiceChannel(true);
                 state.dmCall = { phase: 'idle', callId: null, peerUid: null, channelId: null, isCaller: false };
                 renderDmCallModal();
-                showToast(
-                  sig.kind === 'call-cancel' ? 'Call cancelled.' :
-                  sig.kind === 'call-end' ? 'Call ended.' : 'Call declined.'
-                );
               }
               await sbFetch(`voice_signals?id=eq.${encodeURIComponent(sig.id)}`, { method: 'DELETE' });
               continue;
             }
-
             if (!chId || sig.channel_id !== chId) {
               await sbFetch(`voice_signals?id=eq.${encodeURIComponent(sig.id)}`, { method: 'DELETE' });
               continue;
             }
-
             const pc = await createPeerConnection(sig.from_uid, chId, false);
             try {
               if (sig.kind === 'offer') {
-                if (pc.signalingState !== 'stable') {
-                  await Promise.all([
-                    pc.setLocalDescription({ type: 'rollback' }),
-                    pc.setRemoteDescription(new RTCSessionDescription(sig.payload))
-                  ]).catch(async () => {
-                    await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
-                  });
-                } else {
-                  await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
-                }
+                await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
                 await flushPendingIceCandidates(sig.from_uid, pc);
                 const answer = await pc.createAnswer();
                 await pc.setLocalDescription(answer);
                 await sendVoiceSignal(sig.from_uid, chId, 'answer', answer);
-              } else if (sig.kind === 'answer') {
-                if (pc.signalingState === 'have-local-offer') {
-                  await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
-                  await flushPendingIceCandidates(sig.from_uid, pc);
-                }
+              } else if (sig.kind === 'answer' && pc.signalingState === 'have-local-offer') {
+                await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
+                await flushPendingIceCandidates(sig.from_uid, pc);
               } else if (sig.kind === 'candidate' && sig.payload) {
-                if (pc.remoteDescription) {
-                  try { await pc.addIceCandidate(new RTCIceCandidate(sig.payload)); } catch (_) {}
-                } else {
+                if (pc.remoteDescription) await pc.addIceCandidate(new RTCIceCandidate(sig.payload)).catch(() => {});
+                else {
                   const q = pendingIceCandidates.get(sig.from_uid) || [];
                   q.push(sig.payload);
                   pendingIceCandidates.set(sig.from_uid, q);
                 }
               }
-            } catch (_) {
-              processedSignalIds.delete(sig.id);
-            }
+            } catch (_) { processedSignalIds.delete(sig.id); }
             await sbFetch(`voice_signals?id=eq.${encodeURIComponent(sig.id)}`, { method: 'DELETE' });
           }
         }
-
         if (!chId) return;
         const cutoff = Date.now() - 25000;
-        const peers = (state.voicePresence || []).filter(
-          p => p.channel_id === chId && p.uid !== state.user.uid && new Date(p.updated_at || 0).getTime() > cutoff && !isBlocked(p.uid)
-        );
-        if (state.dmCall?.phase === 'connected' && state.dmCall.peerUid && state.dmCall.channelId === chId && !isBlocked(state.dmCall.peerUid)) {
-          if (!peers.some(p => p.uid === state.dmCall.peerUid)) {
-            peers.push({ uid: state.dmCall.peerUid, channel_id: chId, updated_at: new Date().toISOString() });
-          }
-        }
-        const activeIds = new Set(peers.map(p => p.uid));
-        for (const uid of Array.from(peerConnections.keys())) {
-          if (!activeIds.has(uid)) cleanupPeerConnection(uid);
-        }
+        const peers = (state.voicePresence || []).filter(p => p.channel_id === chId && p.uid !== state.user.uid && new Date(p.updated_at || 0).getTime() > cutoff && !isBlocked(p.uid));
         for (const p of peers) {
-          if (!peerConnections.has(p.uid) && state.user.uid < p.uid) {
-            await createPeerConnection(p.uid, chId, true);
-          }
+          if (!voiceJoinOrder.has(p.uid)) voiceJoinOrder.set(p.uid, Date.now());
+          if (!peerConnections.has(p.uid) && state.user.uid < p.uid) await createPeerConnection(p.uid, chId, true);
         }
-      } finally {
-        voiceSyncInFlight = false;
-      }
+      } finally { voiceSyncInFlight = false; }
     }
 
     async function joinVoiceChannel(ch) {
-      if (state.voice.connectedChannelId === ch.id) return;
+      if (state.voice.connectedChannelId === ch.id) { voiceStageOpen = true; renderVoiceStageTab(); return; }
       leaveVoiceChannel(false);
       const guest = isGuestUser();
+      state.voice.muted = guest ? true : false;
+      if (state.user) voiceJoinOrder.set(state.user.uid, Date.now());
       try {
         if (!guest && navigator.mediaDevices?.getUserMedia) {
           const stream = await navigator.mediaDevices.getUserMedia({
@@ -1686,65 +1551,56 @@
           state.voice.stream = stream;
           voiceAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
           const src = voiceAudioCtx.createMediaStreamSource(stream);
+          voiceGainNode = voiceAudioCtx.createGain();
+          voiceGainNode.gain.value = Number(userPrefs.voiceGain) || 1;
           const analyser = voiceAudioCtx.createAnalyser();
           analyser.fftSize = 256;
-          src.connect(analyser);
+          src.connect(voiceGainNode);
+          voiceGainNode.connect(analyser);
           const data = new Uint8Array(analyser.frequencyBinCount);
           const tick = () => {
             if (!state.voice.connectedChannelId) return;
             analyser.getByteFrequencyData(data);
             const avg = data.reduce((a, b) => a + b, 0) / data.length;
-            const norm = Math.min(1, Math.max(0, (avg - 12) / 65));
-            state.voice.loudness = state.voice.muted ? 0 : norm;
+            state.voice.loudness = state.voice.muted ? 0 : Math.min(1, Math.max(0, (avg - 12) / 65));
             state.voice.speaking = !state.voice.muted && avg > 14;
-            renderSidebar();
-            renderMembers();
+            renderSidebar(); renderMembers(); renderVoiceStageTab();
             requestAnimationFrame(tick);
           };
           tick();
-        } else if (guest) {
-          state.voice.muted = true;
-          showToast('Guests join in listen-only mode.');
         }
-      } catch (_) {
-        showToast('Microphone unavailable; joined in listen mode.');
-      }
+      } catch (_) { showToast('Microphone unavailable; joined in listen mode.'); }
       state.voice.connectedChannelId = ch.id;
+      voiceStageOpen = true;
       document.getElementById('voice-panel').classList.remove('hidden');
       document.getElementById('voice-channel-label').textContent = ch.name;
       setMobileChannelsDrawer(false);
       await syncVoicePresenceToSupabase(ch.id, false, state.voice.muted);
       await syncWebRtcMesh();
       voiceHeartbeatTimer = setInterval(() => {
-        if (!state.voice.connectedChannelId) return;
-        syncVoicePresenceToSupabase(state.voice.connectedChannelId, state.voice.speaking, state.voice.muted);
-      }, 6000);
+        if (state.voice.connectedChannelId) syncVoicePresenceToSupabase(state.voice.connectedChannelId, state.voice.speaking, state.voice.muted);
+      }, 4500);
       voiceSignalPollTimer = setInterval(() => {
         if (state.voice.connectedChannelId) syncWebRtcMesh();
-      }, 2500);
-      renderSidebar();
-      renderMembers();
+      }, 1500);
+      renderSidebar(); renderMembers(); renderVoiceStageTab();
     }
 
     function leaveVoiceChannel(syncRemote = true) {
       if (voiceHeartbeatTimer) { clearInterval(voiceHeartbeatTimer); voiceHeartbeatTimer = null; }
       if (voiceSignalPollTimer) { clearInterval(voiceSignalPollTimer); voiceSignalPollTimer = null; }
       closePeerConnections();
-      if (state.voice.stream) {
-        state.voice.stream.getTracks().forEach(t => t.stop());
-        state.voice.stream = null;
-      }
-      if (voiceAudioCtx) {
-        try { voiceAudioCtx.close(); } catch (_) {}
-        voiceAudioCtx = null;
-      }
+      if (state.voice.stream) { state.voice.stream.getTracks().forEach(t => t.stop()); state.voice.stream = null; }
+      if (voiceAudioCtx) { try { voiceAudioCtx.close(); } catch (_) {} voiceAudioCtx = null; }
+      if (state.user) voiceJoinOrder.delete(state.user.uid);
       state.voice.connectedChannelId = null;
       state.voice.speaking = false;
       state.voice.loudness = 0;
+      voiceStageOpen = false;
       document.getElementById('voice-panel').classList.add('hidden');
+      renderVoiceStageTab();
       if (syncRemote) syncVoicePresenceToSupabase(null);
-      renderSidebar();
-      renderMembers();
+      renderSidebar(); renderMembers();
     }
 
     function buildAttachmentHtml(att) {
@@ -1753,101 +1609,158 @@
         return `<details class="rounded-lg bg-discord-rail border border-discord-border p-2.5 max-w-xl" open><summary class="cursor-pointer text-xs font-semibold text-white">${escapeHtml(att.name)}</summary><pre class="mt-2 text-xs text-discord-text overflow-x-auto max-h-56 font-mono whitespace-pre-wrap">${escapeHtml(att.textContent.slice(0, 8000))}</pre></details>`;
       }
       if (!att.url) return `<div class="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-discord-rail border border-discord-border text-xs text-discord-muted">📎 ${escapeHtml(att.name)}</div>`;
-      if (att.mime?.startsWith('image/')) return `<img src="${att.url}" alt="${escapeHtml(att.name)}" class="max-h-72 rounded-lg border border-discord-border object-contain bg-discord-rail" />`;
+      if (att.mime?.startsWith('image/') || isGifUrl(att.url)) return `<img src="${escapeHtml(att.url)}" alt="${escapeHtml(att.name)}" class="max-h-72 rounded-lg border border-discord-border object-contain bg-discord-rail" />`;
       if (att.mime?.startsWith('video/')) {
-        return `<div class="rounded-lg bg-discord-rail border border-discord-border p-2 max-w-md space-y-1.5"><video src="${att.url}" controls class="w-full max-h-60 rounded bg-black"></video><div class="flex items-center justify-between text-xs text-discord-muted"><span class="truncate">${escapeHtml(att.name)}</span><button type="button" data-dock-media="${escapeHtml(att.url)}" data-dock-name="${escapeHtml(att.name)}" data-dock-type="video" class="px-2 py-0.5 rounded bg-discord-brand text-white font-medium">Keep Playing</button></div></div>`;
+        return `<div class="rounded-lg bg-discord-rail border border-discord-border p-2 max-w-md"><video src="${escapeHtml(att.url)}" controls data-dock-media="${escapeHtml(att.url)}" data-dock-name="${escapeHtml(att.name)}" data-dock-type="video" class="w-full max-h-60 rounded bg-black"></video></div>`;
       }
       if (att.mime?.startsWith('audio/')) {
-        return `<div class="rounded-lg bg-discord-rail border border-discord-border p-2.5 max-w-md space-y-1.5"><audio src="${att.url}" controls class="w-full"></audio><div class="flex items-center justify-between text-xs text-discord-muted"><span class="truncate">${escapeHtml(att.name)}</span><button type="button" data-dock-media="${escapeHtml(att.url)}" data-dock-name="${escapeHtml(att.name)}" data-dock-type="audio" class="px-2 py-0.5 rounded bg-discord-brand text-white font-medium">Keep Playing</button></div></div>`;
+        return `<div class="rounded-lg bg-discord-rail border border-discord-border p-2.5 max-w-md"><audio src="${escapeHtml(att.url)}" controls data-dock-media="${escapeHtml(att.url)}" data-dock-name="${escapeHtml(att.name)}" data-dock-type="audio" class="w-full"></audio></div>`;
       }
-      return `<a href="${att.url}" download="${escapeHtml(att.name)}" class="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-discord-rail border border-discord-border text-xs text-indigo-300 hover:underline">📎 ${escapeHtml(att.name)}</a>`;
+      return `<a href="${escapeHtml(att.url)}" download="${escapeHtml(att.name)}" class="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-discord-rail border border-discord-border text-xs text-indigo-300 hover:underline">📎 ${escapeHtml(att.name)}</a>`;
     }
 
     function dockPersistentMedia(url, name, type) {
+      if (!url) return;
       const bar = document.getElementById('persistent-player');
       const host = document.getElementById('player-media-host');
-      document.getElementById('player-title').textContent = name;
+      document.getElementById('player-title').textContent = name || 'Media';
       host.innerHTML = '';
       const el = document.createElement(type === 'video' ? 'video' : 'audio');
-      el.src = url; el.controls = true; el.autoplay = true;
+      el.src = url; el.controls = true; el.autoplay = true; el.playsInline = true;
       el.className = type === 'video' ? 'h-10 rounded bg-black' : 'h-8 w-56';
       host.appendChild(el);
       bar.classList.remove('hidden');
+      try { localStorage.setItem(PLAYER_KEY, JSON.stringify({ url, name, type })); } catch (_) {}
+      el.play().catch(() => {});
     }
 
-    function buildInviteBannerHtml(inv, msgId) {
-      const iconHtml = inv.iconUrl
-        ? `<img src="${escapeHtml(inv.iconUrl)}" alt="" class="w-12 h-12 rounded-2xl object-cover shrink-0" />`
-        : `<div class="w-12 h-12 rounded-2xl bg-discord-brand flex items-center justify-center font-bold text-base text-white shrink-0">${escapeHtml((inv.name || 'S').slice(0, 2).toUpperCase())}</div>`;
-      return `
-        <div class="mt-1 max-w-sm rounded-xl bg-discord-rail border border-discord-border p-3 flex items-center gap-3 shadow">
-          ${iconHtml}
-          <div class="min-w-0 flex-1">
-            <div class="text-[10px] font-bold uppercase tracking-wider text-indigo-300">Server Invite</div>
-            <div class="text-sm font-bold text-white truncate">${escapeHtml(inv.name)}</div>
-          </div>
-          <button type="button" data-join-invite="${escapeHtml(msgId)}" class="px-3 py-1.5 rounded-lg bg-discord-green hover:bg-emerald-500 text-white text-xs font-semibold shrink-0">
-            Join
-          </button>
-        </div>`;
+    function restorePersistentMedia() {
+      try {
+        const raw = localStorage.getItem(PLAYER_KEY);
+        if (!raw) return;
+        const p = JSON.parse(raw);
+        if (p?.url) dockPersistentMedia(p.url, p.name, p.type);
+      } catch (_) {}
+    }
+
+    function renderEmojiRack(onPick) {
+      const rack = document.getElementById('emoji-rack-popup');
+      emojiPickerCallback = onPick;
+      const top = Object.entries(userPrefs.emojiUsage).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([e]) => e);
+      const makeBtn = e => `<button type="button" data-pick-emoji="${e}" class="p-1.5 rounded hover:bg-discord-hover text-base">${e}</button>`;
+      rack.innerHTML = `
+        <div class="flex items-center justify-between border-b border-discord-border pb-1.5">
+          <span class="text-[11px] font-bold uppercase text-discord-muted">${onPick ? 'Pick Reaction' : 'Emoji Rack'}</span>
+          <button type="button" id="close-emoji-rack-btn" class="text-xs text-discord-muted hover:text-white px-1">✕</button>
+        </div>
+        ${top.length ? `<div class="text-[10px] font-bold uppercase text-discord-muted">Most Used</div><div class="flex gap-1 flex-wrap">${top.map(makeBtn).join('')}</div>` : ''}
+        <div class="text-[10px] font-bold uppercase text-discord-muted">Gboard Emojis</div>
+        <div class="grid grid-cols-7 gap-1">${EMOJI_CATALOG.map(makeBtn).join('')}</div>`;
+      rack.querySelector('#close-emoji-rack-btn').onclick = () => { emojiPickerCallback = null; rack.classList.add('hidden'); };
+      rack.querySelectorAll('[data-pick-emoji]').forEach(btn => {
+        btn.onclick = () => {
+          const emoji = btn.dataset.pickEmoji;
+          const cb = emojiPickerCallback;
+          recordEmojiUsage(emoji);
+          emojiPickerCallback = null;
+          rack.classList.add('hidden');
+          if (typeof cb === 'function') cb(emoji);
+        };
+      });
+      rack.classList.remove('hidden');
+    }
+
+    async function searchKlipyOrFallbackGifs(query) {
+      const q = String(query || '').trim();
+      if (!q) return GIF_PRESETS;
+      try {
+        const res = await fetch(`https://api.klipy.com/v1/gifs/search?q=${encodeURIComponent(q)}&limit=16`);
+        if (res.ok) {
+          const data = await res.json();
+          const list = Array.isArray(data?.data) ? data.data : (Array.isArray(data?.results) ? data.results : []);
+          const mapped = list.map(item => ({
+            title: item?.title || item?.content_description || q,
+            url: item?.url || item?.media_formats?.gif?.url || item?.images?.fixed_height?.url || ''
+          })).filter(x => x.url);
+          if (mapped.length) return mapped;
+        }
+      } catch (_) {}
+      const ql = q.toLowerCase();
+      const matches = GIF_PRESETS.filter(g => g.title.toLowerCase().includes(ql) || g.url.toLowerCase().includes(ql));
+      return matches.length ? matches : GIF_PRESETS;
+    }
+
+    function renderGifPopup() {
+      const popup = document.getElementById('gif-search-popup');
+      popup.innerHTML = `
+        <div class="flex items-center justify-between border-b border-discord-border pb-1.5">
+          <span class="text-[11px] font-bold uppercase text-indigo-300">Klipy GIF Search</span>
+          <button type="button" id="close-gif-popup-btn" class="text-xs text-discord-muted hover:text-white px-1">✕</button>
+        </div>
+        <input id="gif-query-input" type="search" placeholder="Search Klipy GIFs..." class="w-full rounded bg-discord-rail border border-discord-border px-2.5 py-1.5 text-xs text-white" />
+        <div id="gif-results" class="grid grid-cols-2 gap-1.5"></div>`;
+      popup.querySelector('#close-gif-popup-btn').onclick = () => popup.classList.add('hidden');
+      const input = popup.querySelector('#gif-query-input');
+      const results = popup.querySelector('#gif-results');
+      let timer = null;
+      const draw = async () => {
+        const items = await searchKlipyOrFallbackGifs(input.value);
+        results.innerHTML = items.map(g => `<button type="button" data-gif="${escapeHtml(g.url)}" class="rounded overflow-hidden border border-discord-border bg-discord-rail p-1 text-left"><img src="${escapeHtml(g.url)}" alt="${escapeHtml(g.title)}" class="w-full h-20 object-cover rounded" /><div class="text-[10px] text-white truncate mt-1">${escapeHtml(g.title)}</div></button>`).join('');
+        results.querySelectorAll('[data-gif]').forEach(btn => {
+          btn.onclick = () => {
+            popup.classList.add('hidden');
+            document.getElementById('message-input').value = btn.dataset.gif;
+            document.getElementById('message-form').requestSubmit();
+          };
+        });
+      };
+      input.oninput = () => { clearTimeout(timer); timer = setTimeout(draw, 220); };
+      draw();
+      popup.classList.remove('hidden');
     }
 
     function renderMessages() {
       const container = document.getElementById('messages-container');
       const scope = getCurrentScope();
       const q = state.search.trim().toLowerCase();
-      const list = state.messages.filter(m =>
-        m.scope === scope &&
-        !isBlocked(m.authorId) &&
-        (!q || (m.text || '').toLowerCase().includes(q) || (m.author || '').toLowerCase().includes(q))
-      );
-
+      const list = state.messages.filter(m => m.scope === scope && !isBlocked(m.authorId) && (!q || (m.text || '').toLowerCase().includes(q) || (m.author || '').toLowerCase().includes(q)));
       container.innerHTML = '';
+
       list.forEach(msg => {
         const isOwn = state.user && msg.authorId === state.user.uid;
         const canDelete = isOwn || isVerifiedOwnerSync(state.user);
         const canEdit = isOwn && !isGuestUser(state.user);
         const authorObj = getUserByUid(msg.authorId);
-        const status = authorObj?.status || 'online';
+        const status = getEffectiveStatus(authorObj);
         const showActions = activeTouchMessageId === msg.id;
         const invite = parseServerInvite(msg.text || '');
 
         const row = document.createElement('div');
         row.id = `msg-${msg.id}`;
-        row.className = 'group relative flex gap-3 px-2 py-1.5 rounded hover:bg-discord-hover/60 transition-colors';
+        row.className = `group relative flex gap-3 px-2 ${userPrefs.compactMode ? 'py-0.5' : 'py-1.5'} rounded hover:bg-discord-hover/60 transition-colors`;
         row.oncontextmenu = e => { e.preventDefault(); openContextMenu(e.clientX, e.clientY, msg.id); };
-        row.onclick = e => {
-          if (e.target.closest('button, a, video, audio, input, summary')) return;
-          if (window.innerWidth < 768) { activeTouchMessageId = activeTouchMessageId === msg.id ? null : msg.id; renderMessages(); }
-        };
 
-        const rxHtml = Object.entries(msg.reactions || {})
-          .filter(([, users]) => Array.isArray(users) && users.length > 0)
-          .map(([emoji, users]) =>
-            `<button type="button" data-rx="${msg.id}" data-emoji="${emoji}" class="px-2 py-0.5 rounded-full text-xs border ${users.includes(state.user?.uid) ? 'bg-discord-brand/30 border-discord-brand text-white' : 'bg-discord-sidebar border-discord-border text-discord-muted'}">${emoji} ${users.length}</button>`
-          ).join('');
+        const rxEntries = Object.entries(msg.reactions || {}).filter(([, users]) => Array.isArray(users) && users.length > 0);
+        const rxHtml = rxEntries.map(([emoji, users]) =>
+          `<button type="button" data-rx="${msg.id}" data-emoji="${emoji}" class="px-2 py-0.5 rounded-full text-xs border ${users.includes(state.user?.uid) ? 'bg-discord-brand/30 border-discord-brand text-white' : 'bg-discord-sidebar border-discord-border text-discord-muted'}">${emoji} ${users.length}</button>`
+        ).join('');
 
         const attsHtml = (msg.attachments || []).map(buildAttachmentHtml).join('');
         const avContent = authorObj?.avatarUrl ? `<img src="${escapeHtml(authorObj.avatarUrl)}" alt="" class="w-full h-full object-cover" />` : escapeHtml((msg.author || 'U')[0].toUpperCase());
-        const textColorClass = msg.syncFailed ? 'text-red-400 font-medium' : 'text-discord-text';
         const bodyHtml = invite
-          ? buildInviteBannerHtml(invite, msg.id)
-          : (msg.text
-            ? (isGifUrl(msg.text)
-              ? `<img src="${escapeHtml(msg.text.trim())}" alt="GIF" class="mt-1 max-h-64 rounded-lg border border-discord-border object-contain bg-discord-rail" />`
-              : `<div class="text-sm ${textColorClass} break-words mt-0.5">${formatMessageText(msg.text)}</div>`)
-            : '');
+          ? `<div class="mt-1 rounded-lg bg-discord-rail border border-discord-border p-2.5 text-xs text-white">Invite: <b>${escapeHtml(invite.name)}</b></div>`
+          : (isGifUrl(msg.text || '')
+              ? `<img src="${escapeHtml(msg.text.trim())}" alt="GIF" class="mt-1 max-h-64 rounded-lg border border-discord-border" />`
+              : (msg.text ? `<div class="text-sm ${msg.syncFailed ? 'text-red-400' : 'text-discord-text'} break-words mt-0.5">${formatMessageText(msg.text)}</div>` : ''));
 
         row.innerHTML = `
           <div class="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm shrink-0 cursor-pointer overflow-hidden ${STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online}" style="background:${authorObj?.color || msg.color || '#5865f2'}" data-profile-uid="${escapeHtml(msg.authorId)}">${avContent}</div>
           <div class="flex-1 min-w-0">
-            ${msg.replyTo ? `<button type="button" data-jump-msg="${escapeHtml(msg.replyTo.id || '')}" class="block text-left text-xs text-discord-muted hover:text-white mb-0.5 truncate max-w-full">Replying to <b>${escapeHtml(msg.replyTo.author)}</b>: ${escapeHtml((msg.replyTo.text || '').slice(0, 60))}</button>` : ''}
             <div class="flex items-baseline gap-2 min-w-0">
               <button type="button" data-profile-uid="${escapeHtml(msg.authorId)}" class="font-semibold text-sm text-white hover:underline truncate max-w-[180px]">${escapeHtml(authorObj ? getUserLabel(authorObj) : msg.author)}</button>
               ${getCrownHtml(msg.authorId)}
               <span class="text-[11px] text-discord-muted shrink-0">${escapeHtml(msg.time)}</span>
               ${msg.edited ? '<span class="text-[10px] text-discord-muted shrink-0">(edited)</span>' : ''}
-              ${msg.syncFailed ? '<span class="text-[10px] text-red-400 shrink-0">(failed to sync)</span>' : ''}
             </div>
             ${bodyHtml}
             ${attsHtml ? `<div class="mt-2 flex flex-col gap-2">${attsHtml}</div>` : ''}
@@ -1855,66 +1768,35 @@
           </div>
           <div class="absolute right-2 -top-3 ${showActions ? 'flex' : 'hidden group-hover:flex'} items-center gap-1 bg-discord-rail border border-discord-border rounded-md shadow-lg px-1 py-0.5 z-10">
             <button type="button" data-reply="${msg.id}" class="px-1.5 py-0.5 rounded hover:bg-discord-hover text-[11px] text-discord-muted hover:text-white">Reply</button>
-            <button type="button" data-add-rx="${msg.id}" class="px-1.5 py-0.5 rounded hover:bg-discord-hover text-[11px] text-discord-muted hover:text-white">+👍</button>
+            ${!isGuestUser() ? `<button type="button" data-add-rx="${msg.id}" class="px-1.5 py-0.5 rounded hover:bg-discord-hover text-[11px] text-discord-muted hover:text-white">+React</button>` : ''}
             ${canEdit ? `<button type="button" data-edit="${msg.id}" class="px-1.5 py-0.5 rounded hover:bg-discord-hover text-[11px] text-discord-muted hover:text-white">Edit</button>` : ''}
             ${canDelete ? `<button type="button" data-delete="${msg.id}" class="px-1.5 py-0.5 rounded hover:bg-discord-red text-[11px] text-red-300 hover:text-white">Delete</button>` : ''}
           </div>`;
-
         container.appendChild(row);
       });
 
-      container.querySelectorAll('[data-join-invite]').forEach(btn => {
-        btn.onclick = () => {
-          const msg = state.messages.find(m => m.id === btn.dataset.joinInvite);
-          const inv = parseServerInvite(msg?.text || '');
-          if (!inv || !state.user) return;
-          let srv = state.servers.find(s => s.id === inv.id);
-          if (!srv) {
-            if (isGuestUser() && getUserServers().length >= 10) {
-              return showToast('Guests can join at most 10 servers.');
-            }
-            srv = {
-              id: inv.id,
-              name: inv.name,
-              iconUrl: inv.iconUrl || null,
-              ownerId: inv.ownerId || msg.authorId || null,
-              memberIds: state.user?.uid ? [state.user.uid] : [],
-              roles: [],
-              channels: Array.isArray(inv.channels) && inv.channels.length
-                ? inv.channels
-                : [{ id: 'ch-' + Date.now(), name: 'general', type: 'text', topic: '' }]
-            };
-            state.servers.push(srv);
-            showToast(`Joined "${srv.name}"!`);
-          } else if (!isUserInServer(srv)) {
-            if (isGuestUser() && getUserServers().length >= 10) {
-              return showToast('Guests can join at most 10 servers.');
-            }
-            ensureUserInServer(srv);
-            showToast(`Joined "${srv.name}"!`);
-          }
-          state.activeServerId = srv.id;
-          state.activeChannelId = (srv.channels.find(c => c.type === 'text') || srv.channels[0])?.id || '';
-          savePersistedState();
-          renderAll();
-        };
-      });
-      container.querySelectorAll('[data-jump-msg]').forEach(btn => {
-        btn.onclick = () => {
-          const target = document.getElementById(`msg-${btn.dataset.jumpMsg}`);
-          if (!target) return showToast('Original message is not in this view.');
-          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          target.classList.remove('reply-target-highlight'); void target.offsetWidth; target.classList.add('reply-target-highlight');
-        };
-      });
       container.querySelectorAll('[data-reply]').forEach(btn => btn.onclick = () => startReply(btn.dataset.reply));
-      container.querySelectorAll('[data-add-rx]').forEach(btn => btn.onclick = () => toggleReaction(btn.dataset.addRx, '👍'));
+      container.querySelectorAll('[data-add-rx]').forEach(btn => btn.onclick = () => {
+        if (isGuestUser()) return showToast('Guests cannot react to messages.');
+        document.getElementById('gif-search-popup').classList.add('hidden');
+        renderEmojiRack(emoji => toggleReaction(btn.dataset.addRx, emoji));
+      });
       container.querySelectorAll('[data-rx]').forEach(btn => btn.onclick = () => toggleReaction(btn.dataset.rx, btn.dataset.emoji));
       container.querySelectorAll('[data-edit]').forEach(btn => btn.onclick = () => openEditModal(btn.dataset.edit));
       container.querySelectorAll('[data-delete]').forEach(btn => btn.onclick = () => deleteMessage(btn.dataset.delete));
       container.querySelectorAll('[data-profile-uid]').forEach(el => el.onclick = () => openProfileModal(el.dataset.profileUid));
-      container.querySelectorAll('[data-dock-media]').forEach(btn => btn.onclick = () => dockPersistentMedia(btn.dataset.dockMedia, btn.dataset.dockName, btn.dataset.dockType));
+      container.querySelectorAll('[data-mention-profile]').forEach(el => el.onclick = () => {
+        const u = state.users.find(x => x.usernameLower === el.dataset.mentionProfile.toLowerCase());
+        if (u) openProfileModal(u.uid);
+      });
     }
+
+    document.getElementById('messages-container').addEventListener('play', e => {
+      const target = e.target;
+      if (target && target.matches('[data-dock-media]')) {
+        dockPersistentMedia(target.dataset.dockMedia, target.dataset.dockName, target.dataset.dockType);
+      }
+    }, true);
 
     function startReply(msgId) {
       const target = state.messages.find(m => m.id === msgId);
@@ -1931,24 +1813,22 @@
       const isOwn = state.user && msg.authorId === state.user.uid;
       if (!isOwn && !isVerifiedOwnerSync(state.user)) return showToast('You can only delete your own messages.');
       state.messages = state.messages.filter(m => m.id !== msgId);
-      savePersistedState();
-      renderMessages();
+      savePersistedState(); renderMessages();
       await deleteMessageFromSupabase(msgId);
       showToast('Message deleted.');
     }
 
     async function toggleReaction(msgId, emoji) {
-      if (!state.user) return;
-      if (isGuestUser()) return showToast('Guests cannot react to messages.');
+      if (!state.user || isGuestUser()) return showToast('Guests cannot react to messages.');
       const msg = state.messages.find(m => m.id === msgId);
       if (!msg) return;
-      recordEmojiUsage(emoji);
-      msg.reactions[emoji] = msg.reactions[emoji] || [];
-      const idx = msg.reactions[emoji].indexOf(state.user.uid);
-      if (idx >= 0) msg.reactions[emoji].splice(idx, 1); else msg.reactions[emoji].push(state.user.uid);
-      if (!msg.reactions[emoji].length) delete msg.reactions[emoji];
-      savePersistedState();
-      renderMessages();
+      msg.reactions = msg.reactions || {};
+      const list = Array.isArray(msg.reactions[emoji]) ? msg.reactions[emoji] : [];
+      const idx = list.indexOf(state.user.uid);
+      if (idx >= 0) list.splice(idx, 1); else list.push(state.user.uid);
+      if (list.length === 0) delete msg.reactions[emoji];
+      else msg.reactions[emoji] = list;
+      savePersistedState(); renderMessages();
       await syncMessageToSupabase(msg);
     }
 
@@ -1956,31 +1836,14 @@
       const host = document.getElementById('member-list');
       host.innerHTML = '';
       const srv = getActiveServer();
-      const visibleUsers = srv
-        ? state.users.filter(u => isUserInServer(srv, u.uid))
-        : state.users;
-      if (!visibleUsers.length) {
-        host.innerHTML = '<div class="px-2 py-3 text-xs text-discord-muted">No members in this server yet.</div>';
-        return;
-      }
+      const visibleUsers = srv ? state.users.filter(u => isUserInServer(srv, u.uid)) : state.users;
       visibleUsers.forEach(u => {
-        const vp = (state.voicePresence || []).find(p => p.uid === u.uid);
-        const isSelfVc = state.voice.connectedChannelId && u.uid === state.user?.uid;
-        const speaking = isSelfVc ? state.voice.speaking : !!vp?.speaking;
-        const lvl = speaking ? (isSelfVc ? Math.min(1, Math.max(0.25, state.voice.loudness || 0)) : 0.65) : 0;
         const label = getUserLabel(u);
-        const status = u.status || 'online';
+        const status = getEffectiveStatus(u);
         const row = document.createElement('button');
         row.type = 'button';
         row.className = 'w-full flex items-center gap-2.5 px-2 py-1.5 rounded-md hover:bg-discord-hover text-left';
-        const avContent = u.avatarUrl ? `<img src="${escapeHtml(u.avatarUrl)}" alt="" class="w-full h-full object-cover" />` : escapeHtml(label[0].toUpperCase());
-        const nameStyle = lvl > 0 ? `color: rgb(${Math.round(52 + lvl * 80)}, ${Math.round(211 + lvl * 44)}, ${Math.round(153 + lvl * 50)});` : '';
-        row.innerHTML = `
-          <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 overflow-hidden ${lvl > 0 ? 'speaking-ring' : (STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online)}" style="background:${u.color}">${avContent}</div>
-          <div class="min-w-0 flex-1">
-            <div class="text-sm font-medium text-white truncate flex items-center gap-1" style="${nameStyle}"><span class="truncate">${escapeHtml(label)}</span>${getCrownHtml(u)}</div>
-            <div class="text-[10px] text-discord-muted truncate">@${escapeHtml(u.username)} · ${status}</div>
-          </div>`;
+        row.innerHTML = `<div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 ${STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online}" style="background:${u.color}">${escapeHtml(label[0].toUpperCase())}</div><div class="min-w-0 flex-1"><div class="text-sm font-medium text-white truncate">${escapeHtml(label)} ${getCrownHtml(u)}</div><div class="text-[10px] text-discord-muted truncate">@${escapeHtml(u.username)} · ${status}</div></div>`;
         row.onclick = () => openProfileModal(u.uid);
         host.appendChild(row);
       });
@@ -1991,29 +1854,20 @@
       const prefix = document.getElementById('channel-prefix');
       const nameEl = document.getElementById('current-channel-name');
       const topicEl = document.getElementById('current-topic');
-      const input = document.getElementById('message-input');
-      const attachBtn = document.getElementById('attach-btn');
       const inviteBtn = document.getElementById('header-invite-btn');
       const callBtn = document.getElementById('header-call-btn');
-
       if (!srv) {
         const partner = getUserByUid(state.activeDmUid);
-        const partnerLabel = partner ? getUserLabel(partner) : 'Direct Messages';
         prefix.textContent = '@';
-        nameEl.textContent = partnerLabel;
+        nameEl.textContent = partner ? getUserLabel(partner) : 'Direct Messages';
         topicEl.textContent = partner ? `@${partner.username}` : 'Friends & private conversations';
-        input.placeholder = `Message @${partner?.username || 'user'}`;
-        attachBtn.title = 'Attach files (up to 34 MB each; 90-day retention)';
         inviteBtn.classList.add('hidden');
         callBtn.classList.toggle('hidden', !partner || partner.uid === state.user?.uid);
       } else {
         const ch = srv.channels.find(c => c.id === state.activeChannelId) || srv.channels[0];
-        const capMb = ch?.name === 'media-lab' ? 24 : 34;
         prefix.textContent = ch?.type === 'voice' ? '🔊' : '#';
         nameEl.textContent = ch?.name || 'general';
         topicEl.textContent = ch?.topic || '';
-        input.placeholder = `Message #${ch?.name || 'general'}`;
-        attachBtn.title = `Attach files (up to ${capMb} MB each; 90-day retention)`;
         inviteBtn.classList.remove('hidden');
         callBtn.classList.add('hidden');
       }
@@ -2035,19 +1889,11 @@
 
     async function sendFriendRequest(toUid) {
       if (!state.user || !toUid || toUid === state.user.uid || isBlocked(toUid)) return;
-      state.friends[state.user.uid] = state.friends[state.user.uid] || [];
-      if (state.friends[state.user.uid].includes(toUid)) return showToast('Already friends.');
-      if (isGuestUser() && state.friends[state.user.uid].length >= 24) {
-        return showToast('Guests can have at most 24 friends.');
-      }
-      const exists = (state.friendRequests || []).some(
-        r => r.status === 'pending' && ((r.fromUid === state.user.uid && r.toUid === toUid) || (r.fromUid === toUid && r.toUid === state.user.uid))
-      );
-      if (exists) return showToast('Friend request already pending.');
+      const myFriends = state.friends[state.user.uid] || [];
+      if (isGuestUser() && myFriends.length >= 24) return showToast('Guests can have at most 24 friends.');
       const req = { id: 'fr-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), fromUid: state.user.uid, toUid, status: 'pending', createdAt: Date.now() };
       state.friendRequests.push(req);
-      savePersistedState();
-      renderSidebar();
+      savePersistedState(); renderSidebar();
       await syncFriendLinkToSupabase(req);
       showToast('Friend request sent.');
     }
@@ -2055,181 +1901,52 @@
     async function acceptFriendRequest(reqId) {
       const req = (state.friendRequests || []).find(r => r.id === reqId);
       if (!req || !state.user) return;
-      if (isGuestUser() && (state.friends[state.user.uid] || []).length >= 24) {
-        return showToast('Guests can have at most 24 friends.');
-      }
       req.status = 'accepted';
       state.friends[req.fromUid] = Array.from(new Set([...(state.friends[req.fromUid] || []), req.toUid]));
       state.friends[req.toUid] = Array.from(new Set([...(state.friends[req.toUid] || []), req.fromUid]));
-      savePersistedState();
-      renderSidebar();
+      savePersistedState(); renderSidebar();
       await syncFriendLinkToSupabase(req);
-      showToast('Friend request accepted.');
     }
 
     async function declineFriendRequest(reqId) {
       state.friendRequests = (state.friendRequests || []).filter(r => r.id !== reqId);
-      savePersistedState();
-      renderSidebar();
+      savePersistedState(); renderSidebar();
       await deleteFriendLinkFromSupabase(reqId);
-      showToast('Friend request declined.');
-    }
-
-    async function cancelFriendRequest(reqId) {
-      state.friendRequests = (state.friendRequests || []).filter(r => r.id !== reqId);
-      savePersistedState();
-      renderSidebar();
-      await deleteFriendLinkFromSupabase(reqId);
-      showToast('Friend request cancelled.');
     }
 
     function unfriendUser(otherUid) {
       if (!state.user) return;
-      const target = getUserByUid(otherUid);
-      openConfirmModal(
-        'Unfriend User',
-        `Remove ${target ? getUserLabel(target) : 'this user'} from your friends list?`,
-        'Unfriend',
-        async () => {
-          state.friends[state.user.uid] = (state.friends[state.user.uid] || []).filter(id => id !== otherUid);
-          state.friends[otherUid] = (state.friends[otherUid] || []).filter(id => id !== state.user.uid);
-          const matching = (state.friendRequests || []).filter(
-            r => (r.fromUid === state.user.uid && r.toUid === otherUid) || (r.fromUid === otherUid && r.toUid === state.user.uid)
-          );
-          state.friendRequests = (state.friendRequests || []).filter(r => !matching.some(m => m.id === r.id));
-          savePersistedState();
-          renderSidebar();
-          for (const m of matching) await deleteFriendLinkFromSupabase(m.id);
-          showToast('Removed from friends.');
-        }
-      );
+      openConfirmModal('Unfriend User', 'Remove this user from your friends list?', 'Unfriend', async () => {
+        state.friends[state.user.uid] = (state.friends[state.user.uid] || []).filter(id => id !== otherUid);
+        state.friends[otherUid] = (state.friends[otherUid] || []).filter(id => id !== state.user.uid);
+        const matching = (state.friendRequests || []).filter(r => (r.fromUid === state.user.uid && r.toUid === otherUid) || (r.fromUid === otherUid && r.toUid === state.user.uid));
+        state.friendRequests = (state.friendRequests || []).filter(r => !matching.some(m => m.id === r.id));
+        savePersistedState(); renderSidebar();
+        for (const m of matching) await deleteFriendLinkFromSupabase(m.id);
+        showToast('Removed from friends.');
+      });
     }
 
     function blockUser(otherUid) {
       if (!state.user || otherUid === state.user.uid) return;
-      const target = getUserByUid(otherUid);
-      openConfirmModal(
-        'Block User',
-        `Block ${target ? getUserLabel(target) : 'this user'}? You won't see their messages, DMs, or friend requests.`,
-        'Block',
-        async () => {
-          state.blocked[state.user.uid] = Array.from(new Set([...(state.blocked[state.user.uid] || []), otherUid]));
-          state.friends[state.user.uid] = (state.friends[state.user.uid] || []).filter(id => id !== otherUid);
-          const matching = (state.friendRequests || []).filter(
-            r => (r.fromUid === state.user.uid && r.toUid === otherUid) || (r.fromUid === otherUid && r.toUid === state.user.uid)
-          );
-          state.friendRequests = (state.friendRequests || []).filter(r => !matching.some(m => m.id === r.id));
-          if (state.activeDmUid === otherUid) state.activeDmUid = null;
-          savePersistedState();
-          renderAll();
-          for (const m of matching) await deleteFriendLinkFromSupabase(m.id);
-          showToast('User blocked.');
-        }
-      );
-    }
-
-    function unblockUser(otherUid) {
-      if (!state.user) return;
-      state.blocked[state.user.uid] = (state.blocked[state.user.uid] || []).filter(id => id !== otherUid);
-      savePersistedState();
-      renderSidebar();
-      showToast('User unblocked.');
-    }
-
-    async function postInviteBannerToScope(scope, srv) {
-      if (!state.user || !srv) return;
-      const payload = {
-        id: srv.id,
-        name: srv.name,
-        iconUrl: srv.iconUrl || null,
-        ownerId: srv.ownerId || state.user.uid,
-        channels: (srv.channels || []).map(c => ({ id: c.id, name: c.name, type: c.type, topic: c.topic || '' }))
-      };
-      const now = Date.now();
-      const msg = {
-        id: 'm-' + now + '-' + Math.random().toString(36).slice(2, 6),
-        scope,
-        authorId: state.user.uid,
-        author: getUserLabel(state.user),
-        color: state.user.color,
-        createdAt: now,
-        time: new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        text: `${INVITE_PREFIX}${JSON.stringify(payload)}${INVITE_SUFFIX}`,
-        replyTo: null,
-        attachments: [],
-        reactions: {}
-      };
-      state.messages.push(msg);
-      savePersistedState();
-      renderMessages();
-      await syncMessageToSupabase(msg);
-      showToast(`Sent invite banner for "${srv.name}".`);
-    }
-
-    function renderInviteServerPicker(host, servers, onPick) {
-      host.innerHTML = '';
-      servers.forEach(srv => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'w-full flex items-center gap-3 px-3 py-2 rounded-lg bg-discord-rail hover:bg-discord-hover border border-discord-border text-left';
-        const icon = srv.iconUrl
-          ? `<img src="${escapeHtml(srv.iconUrl)}" alt="" class="w-8 h-8 rounded-xl object-cover shrink-0" />`
-          : `<div class="w-8 h-8 rounded-xl bg-discord-brand flex items-center justify-center font-bold text-xs text-white shrink-0">${escapeHtml(srv.name.slice(0, 2).toUpperCase())}</div>`;
-        btn.innerHTML = `${icon}<span class="text-sm font-semibold text-white truncate">${escapeHtml(srv.name)}</span>`;
-        btn.onclick = () => { closeModal('invite-server-modal'); onPick(srv); };
-        host.appendChild(btn);
+      openConfirmModal('Block User', 'Block this user?', 'Block', async () => {
+        state.blocked[state.user.uid] = Array.from(new Set([...(state.blocked[state.user.uid] || []), otherUid]));
+        state.friends[state.user.uid] = (state.friends[state.user.uid] || []).filter(id => id !== otherUid);
+        savePersistedState(); renderAll();
       });
-    }
-
-    function inviteFriendToServer(friendUid) {
-      if (!state.user) return;
-      const target = getUserByUid(friendUid);
-      if (!target) return showToast('User not found.');
-      const myServers = getUserServers();
-      if (!myServers.length) return showToast('No servers available.');
-      inviteMode = 'dm';
-      inviteTargetUid = friendUid;
-      document.getElementById('invite-target-label').textContent = `Choose a server to invite ${getUserLabel(target)} (@${target.username}) to:`;
-      renderInviteServerPicker(document.getElementById('invite-server-list'), myServers, srv => {
-        const pair = [state.user.uid, friendUid].sort().join('_');
-        state.activeServerId = null;
-        state.activeDmUid = friendUid;
-        renderAll();
-        postInviteBannerToScope(`dm:${pair}`, srv);
-      });
-      openModal('invite-server-modal');
-    }
-
-    function openChannelInviteModal() {
-      if (!state.user) return;
-      const srv = getActiveServer();
-      if (!srv) return;
-      inviteMode = 'channel';
-      inviteTargetUid = null;
-      document.getElementById('invite-target-label').textContent = 'Choose a server invite banner to post in this chat:';
-      renderInviteServerPicker(document.getElementById('invite-server-list'), getUserServers(), pickedSrv => {
-        postInviteBannerToScope(getCurrentScope(), pickedSrv);
-      });
-      openModal('invite-server-modal');
     }
 
     function openProfileModal(uid) {
       const u = getUserByUid(uid);
       if (!u) return;
       const label = getUserLabel(u);
-      const status = u.status || 'online';
+      const status = getEffectiveStatus(u);
       document.getElementById('profile-banner').style.background = u.color;
       const av = document.getElementById('profile-avatar');
       av.className = `w-14 h-14 rounded-full border-4 border-discord-chat flex items-center justify-center font-bold text-xl text-white overflow-hidden ${STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online}`;
       renderAvatarContent(av, u, label);
       document.getElementById('profile-name').innerHTML = `${escapeHtml(label)} ${getCrownHtml(u)}`;
-      document.getElementById('profile-uid').textContent = `@${u.username} · ID: ${u.uid}`;
-
-      const roleBadges = [];
-      if (isVerifiedOwnerSync(u)) roleBadges.push('<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/50 text-amber-200 text-xs font-bold">👑 Owner</span>');
-      (u.roles || []).forEach(r => roleBadges.push(`<span class="px-2 py-0.5 rounded bg-discord-sidebar text-xs text-white">${escapeHtml(r)}</span>`));
-      document.getElementById('profile-roles').innerHTML = roleBadges.join('');
-
+      document.getElementById('profile-uid').textContent = `@${u.username}`;
       const actions = document.getElementById('profile-actions');
       actions.innerHTML = '';
       if (state.user && u.uid !== state.user.uid) {
@@ -2239,34 +1956,19 @@
         dmBtn.onclick = () => { state.activeServerId = null; state.activeDmUid = u.uid; closeModal('profile-modal'); savePersistedState(); renderAll(); };
         actions.appendChild(dmBtn);
 
-        if (!isBlocked(u.uid)) {
-          const callPeerBtn = document.createElement('button');
-          callPeerBtn.className = 'px-3 py-1.5 rounded bg-discord-green text-white text-xs font-semibold';
-          callPeerBtn.textContent = 'Voice Call';
-          callPeerBtn.onclick = () => { closeModal('profile-modal'); startDmVoiceCall(u.uid); };
-          actions.appendChild(callPeerBtn);
+        const callBtn = document.createElement('button');
+        callBtn.className = 'px-3 py-1.5 rounded bg-discord-green text-white text-xs font-semibold';
+        callBtn.textContent = 'Voice Call';
+        callBtn.onclick = () => { closeModal('profile-modal'); startDmVoiceCall(u.uid); };
+        actions.appendChild(callBtn);
 
-          const invBtn = document.createElement('button');
-          invBtn.className = 'px-3 py-1.5 rounded bg-discord-sidebar hover:bg-discord-hover text-white text-xs font-semibold';
-          invBtn.textContent = 'Invite';
-          invBtn.onclick = () => { closeModal('profile-modal'); inviteFriendToServer(u.uid); };
-          actions.appendChild(invBtn);
+        if ((state.friends[state.user.uid] || []).includes(u.uid)) {
+          const unfBtn = document.createElement('button');
+          unfBtn.className = 'px-3 py-1.5 rounded bg-discord-sidebar text-amber-300 text-xs font-semibold';
+          unfBtn.textContent = 'Unfriend';
+          unfBtn.onclick = () => { closeModal('profile-modal'); unfriendUser(u.uid); };
+          actions.appendChild(unfBtn);
         }
-
-        const myFriends = state.user ? (state.friends[state.user.uid] || []) : [];
-        if (myFriends.includes(u.uid)) {
-          const unfriendBtn = document.createElement('button');
-          unfriendBtn.className = 'px-3 py-1.5 rounded bg-discord-sidebar hover:bg-discord-hover text-amber-300 text-xs font-semibold';
-          unfriendBtn.textContent = 'Unfriend';
-          unfriendBtn.onclick = () => { closeModal('profile-modal'); unfriendUser(u.uid); };
-          actions.appendChild(unfriendBtn);
-        }
-
-        const blockBtn = document.createElement('button');
-        blockBtn.className = 'px-3 py-1.5 rounded bg-discord-red/20 hover:bg-discord-red text-red-300 hover:text-white text-xs font-semibold';
-        blockBtn.textContent = isBlocked(u.uid) ? 'Unblock' : 'Block';
-        blockBtn.onclick = () => { closeModal('profile-modal'); if (isBlocked(u.uid)) unblockUser(u.uid); else blockUser(u.uid); };
-        actions.appendChild(blockBtn);
       }
       openModal('profile-modal');
     }
@@ -2280,7 +1982,7 @@
       av.className = `w-16 h-16 rounded-full border-4 border-discord-chat flex items-center justify-center font-bold text-xl text-white overflow-hidden ${STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online}`;
       renderAvatarContent(av, state.user, label);
       document.getElementById('self-modal-name').innerHTML = `${escapeHtml(label)} ${getCrownHtml(state.user)}`;
-      document.getElementById('self-modal-uid').textContent = `@${state.user.username} · ID: ${state.user.uid}`;
+      document.getElementById('self-modal-uid').textContent = `@${state.user.username} · ${status}`;
       openModal('self-profile-modal');
     }
 
@@ -2288,105 +1990,36 @@
       if (isGuestUser()) return showToast('Guests cannot edit messages.');
       const msg = state.messages.find(m => m.id === msgId);
       if (!msg) return;
+      if (!state.user || msg.authorId !== state.user.uid) return showToast('You can only edit your own messages.');
       state.editingMsgId = msgId;
       state.editKeepAttachments = [...(msg.attachments || [])];
       state.editAddedAttachments = [];
       document.getElementById('edit-text').value = msg.text || '';
-      renderEditAttachments();
       openModal('edit-modal');
     }
 
-    function renderEditAttachments() {
-      const host = document.getElementById('edit-existing-attachments');
-      host.innerHTML = '';
-      const all = [...state.editKeepAttachments.map((a, i) => ({ a, keep: true, i })), ...state.editAddedAttachments.map((a, i) => ({ a, keep: false, i }))];
-      all.forEach(({ a, keep, i }) => {
-        const chip = document.createElement('div');
-        chip.className = 'flex items-center gap-1.5 px-2 py-1 rounded bg-discord-rail border border-discord-border text-xs';
-        chip.innerHTML = `<span>${escapeHtml(a.name)}</span><button type="button" class="text-discord-red font-bold">✕</button>`;
-        chip.querySelector('button').onclick = () => { if (keep) state.editKeepAttachments.splice(i, 1); else state.editAddedAttachments.splice(i, 1); renderEditAttachments(); };
-        host.appendChild(chip);
-      });
-    }
-
     async function readFilesWithLimit(fileList, maxBytes = getMaxFileBytesForContext()) {
-      const limitMb = Math.round(maxBytes / (1024 * 1024));
       const out = [];
       const now = Date.now();
       for (const file of Array.from(fileList || [])) {
-        if (file.size > maxBytes) { showToast(`${file.name} exceeds the ${limitMb} MB per-file limit.`); continue; }
-        const ext = (file.name.split('.').pop() || '').toLowerCase();
+        if (file.size > maxBytes) { showToast(`${file.name} exceeds limit.`); continue; }
         const url = URL.createObjectURL(file);
-        let textContent = null;
-        if (TEXT_EXTS.has(ext) && file.size < 512 * 1024) { try { textContent = await file.text(); } catch (_) {} }
-        out.push({ name: file.name, mime: file.type, url, textContent, uploadedAt: now });
+        out.push({ name: file.name, mime: file.type, url, uploadedAt: now });
       }
       return out;
     }
 
     function renderAll() {
-      renderSelfFooter();
-      renderServers();
-      renderSidebar();
-      renderHeader();
-      renderMessages();
-      renderMembers();
-      renderPendingAttachments();
+      renderSelfFooter(); renderServers(); renderSidebar(); renderHeader(); renderMessages(); renderMembers(); renderPendingAttachments(); renderVoiceStageTab();
     }
 
-    function escapeHtml(v) {
-      return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    }
-    function openModal(id) {
-      const el = document.getElementById(id);
-      if (el) { el.classList.remove('hidden'); el.classList.add('flex'); }
-    }
-    function closeModal(id) {
-      const el = document.getElementById(id);
-      if (el) { el.classList.add('hidden'); el.classList.remove('flex'); }
-    }
-    function showAuthError(msg) {
-      const el = document.getElementById('auth-error');
-      if (el) { el.textContent = msg; el.classList.remove('hidden'); }
-    }
-    function setAuthMode(mode) {
-      state.authMode = mode === 'login' ? 'login' : 'register';
-      const isReg = state.authMode === 'register';
-      document.getElementById('auth-title').textContent = isReg ? 'Create Your Account' : 'Welcome Back';
-      document.getElementById('display-name-field')?.classList.toggle('hidden', !isReg);
-      document.getElementById('color-picker-field')?.classList.toggle('hidden', !isReg);
-      document.getElementById('auth-submit-btn').textContent = isReg ? 'Create Account' : 'Log In';
-      document.getElementById('tab-register')?.classList.toggle('bg-discord-brand', isReg);
-      document.getElementById('tab-register')?.classList.toggle('text-white', isReg);
-      document.getElementById('tab-login')?.classList.toggle('bg-discord-brand', !isReg);
-      document.getElementById('tab-login')?.classList.toggle('text-white', !isReg);
-    }
-    function renderColorPicker() {
-      const host = document.getElementById('color-picker');
-      if (!host) return;
-      host.innerHTML = '';
-      AVATAR_COLORS.forEach((hex) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `w-7 h-7 rounded-full border-2 ${state.selectedColor === hex ? 'border-white scale-110' : 'border-transparent'}`;
-        btn.style.background = hex;
-        btn.onclick = () => { state.selectedColor = hex; renderColorPicker(); };
-        host.appendChild(btn);
-      });
-    }
     function savePersistedState() {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
-          user: state.user,
-          users: state.users,
-          servers: state.servers,
-          activeServerId: state.activeServerId,
-          activeChannelId: state.activeChannelId,
-          activeDmUid: state.activeDmUid,
-          messages: state.messages,
-          friendRequests: state.friendRequests,
-          friends: state.friends,
-          blocked: state.blocked
+          user: state.user, users: state.users, servers: state.servers,
+          activeServerId: state.activeServerId, activeChannelId: state.activeChannelId, activeDmUid: state.activeDmUid,
+          messages: state.messages, friendRequests: state.friendRequests, friends: state.friends, blocked: state.blocked,
+          unreadByScope: state.unreadByScope
         }));
       } catch (_) {}
     }
@@ -2394,244 +2027,100 @@
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return;
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') Object.assign(state, parsed);
+        const p = JSON.parse(raw);
+        if (p && typeof p === 'object') Object.assign(state, p);
       } catch (_) {}
     }
     async function pullFromSupabase() {
       const profiles = await sbFetch('profiles?select=*&limit=200');
-      if (profiles?.__error) {
-        return { ok: false, error: `${profiles.status}: ${profiles.message}` };
-      }
+      if (profiles?.__error) return { ok: false };
       if (Array.isArray(profiles)) {
-        state.users = profiles.map((p) => ({
-          uid: p.uid,
-          displayName: p.display_name || p.username_lower || p.uid,
-          username: p.username_lower || p.uid,
-          usernameLower: (p.username_lower || p.uid).toLowerCase(),
-          color: p.color || '#5865f2',
-          roles: Array.isArray(p.roles) ? p.roles : ['Member'],
-          passwordSalt: p.password_salt || '',
-          passwordHash: p.password_hash || '',
-          iterations: p.iterations || 250000,
-          status: p.status || 'online',
-          avatarUrl: p.avatar_url || null,
-          isVerifiedOwner: !!p.is_verified_owner
+        state.users = profiles.map(p => ({
+          uid: p.uid, displayName: p.display_name || p.username_lower || p.uid, username: p.username_lower || p.uid,
+          usernameLower: (p.username_lower || p.uid).toLowerCase(), color: p.color || '#5865f2',
+          roles: Array.isArray(p.roles) ? p.roles : ['Member'], passwordSalt: p.password_salt || '', passwordHash: p.password_hash || '',
+          iterations: p.iterations || 250000, status: p.status || 'online', avatarUrl: p.avatar_url || null, isVerifiedOwner: !!p.is_verified_owner
         }));
       }
-
       const remoteMessages = await sbFetch('messages?select=*&order=created_at.asc&limit=500');
       if (Array.isArray(remoteMessages)) {
-        const localById = new Map((state.messages || []).map(m => [m.id, m]));
+        const prevIds = new Set((state.messages || []).map(m => m.id));
+        const byId = new Map((state.messages || []).map(m => [m.id, m]));
         for (const r of remoteMessages) {
           const createdAt = r.created_at ? new Date(r.created_at).getTime() : Date.now();
-          const prev = localById.get(r.id);
-          localById.set(r.id, {
-            id: r.id,
-            scope: r.scope || 'srv-1:ch-general',
-            authorId: r.author_id,
-            author: r.author || r.author_name || 'User',
-            color: r.color || '#5865f2',
-            createdAt,
-            time: new Date(createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            text: r.text || '',
-            replyTo: r.reply_to || null,
-            attachments: Array.isArray(r.attachments) ? r.attachments : (prev?.attachments || []),
+          const existing = byId.get(r.id);
+          const msg = {
+            id: r.id, scope: r.scope || 'srv-1:ch-general', authorId: r.author_id, author: r.author || 'User',
+            color: r.color || '#5865f2', createdAt, time: new Date(createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            text: r.text || '', replyTo: r.reply_to || null,
+            attachments: Array.isArray(r.attachments) ? r.attachments : (existing?.attachments || []),
             reactions: r.reactions && typeof r.reactions === 'object' ? r.reactions : {},
-            edited: !!r.edited,
-            syncFailed: false
-          });
-        }
-        state.messages = Array.from(localById.values()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-      }
-
-      const remoteFriends = await sbFetch('friend_links?select=*&limit=500');
-      if (Array.isArray(remoteFriends)) {
-        state.friendRequests = remoteFriends.map(r => ({
-          id: r.id,
-          fromUid: r.from_uid,
-          toUid: r.to_uid,
-          status: r.status || 'pending',
-          createdAt: r.updated_at ? new Date(r.updated_at).getTime() : Date.now()
-        }));
-        const map = {};
-        for (const r of state.friendRequests) {
-          if (r.status === 'accepted') {
-            map[r.fromUid] = Array.from(new Set([...(map[r.fromUid] || []), r.toUid]));
-            map[r.toUid] = Array.from(new Set([...(map[r.toUid] || []), r.fromUid]));
+            edited: !!r.edited, syncFailed: false
+          };
+          byId.set(r.id, msg);
+          if (lastKnownMsgCount > 0 && !prevIds.has(r.id) && state.user && r.author_id !== state.user.uid && !isBlocked(r.author_id)) {
+            const currentScope = getCurrentScope();
+            if (msg.scope !== currentScope) {
+              const isPing = !!(state.user.username && msg.text.includes(`@${state.user.username}`)) || msg.replyTo?.authorId === state.user.uid;
+              if (msg.scope.startsWith('dm:')) {
+                const peerUid = msg.scope.slice(3).split('_').find(id => id !== state.user.uid) || r.author_id;
+                const entry = state.unreadByScope[`dm:${peerUid}`] || { count: 0, pings: 0 };
+                if (isPing) entry.pings++; else entry.count++;
+                state.unreadByScope[`dm:${peerUid}`] = entry;
+              } else {
+                const srvId = msg.scope.split(':')[0];
+                const entry = state.unreadByScope[`srv:${srvId}`] || { count: 0, pings: 0 };
+                if (isPing) entry.pings++; else entry.count++;
+                state.unreadByScope[`srv:${srvId}`] = entry;
+              }
+              maybeNotify(msg.author, msg.text || 'Sent an attachment', isPing);
+            }
           }
         }
-        state.friends = map;
+        state.messages = Array.from(byId.values()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+        lastKnownMsgCount = state.messages.length;
       }
-
       const remoteVoice = await sbFetch('voice_presence?select=*&limit=100');
       if (Array.isArray(remoteVoice)) {
         state.voicePresence = remoteVoice;
+        for (const vp of remoteVoice) {
+          if (!voiceJoinOrder.has(vp.uid)) voiceJoinOrder.set(vp.uid, new Date(vp.updated_at || Date.now()).getTime());
+        }
       }
-
       savePersistedState();
       return { ok: true };
     }
+
     async function hashPassword(password, saltHex, iterations = 250000) {
-      const salt = saltHex
-        ? Uint8Array.from(saltHex.match(/.{1,2}/g).map((b) => parseInt(b, 16)))
-        : crypto.getRandomValues(new Uint8Array(16));
+      const salt = saltHex ? Uint8Array.from(saltHex.match(/.{1,2}/g).map(b => parseInt(b, 16))) : crypto.getRandomValues(new Uint8Array(16));
       const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
       const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations, hash: 'SHA-256' }, key, 256);
-      const hex = Array.from(new Uint8Array(bits)).map((b) => b.toString(16).padStart(2, '0')).join('');
-      const sHex = Array.from(salt).map((b) => b.toString(16).padStart(2, '0')).join('');
-      return { salt: sHex, hash: hex, iterations };
-    }
-    function generateUniqueUserId() {
-      return 'usr_' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
-    }
-    function pruneExpiredAttachments() {
-      let removed = 0;
-      const now = Date.now();
-      for (const m of state.messages) {
-        if (!Array.isArray(m.attachments) || !m.attachments.length) continue;
-        const before = m.attachments.length;
-        m.attachments = m.attachments.filter(a => (now - (a.uploadedAt || m.createdAt || now)) < ATTACHMENT_TTL_MS);
-        removed += before - m.attachments.length;
-      }
-      return removed;
-    }
-    function maybeShowStorageAlert() {}
-
-    const _openModal = openModal;
-    const _closeModal = closeModal;
-    const _showAuthError = showAuthError;
-    const _setAuthMode = setAuthMode;
-    const _renderColorPicker = renderColorPicker;
-    const _savePersistedState = savePersistedState;
-    const _loadPersistedState = loadPersistedState;
-    const _pullFromSupabase = pullFromSupabase;
-    const _hashPassword = hashPassword;
-    const _generateUniqueUserId = generateUniqueUserId;
-    const _pruneExpiredAttachments = pruneExpiredAttachments;
-    const _maybeShowStorageAlert = maybeShowStorageAlert;
-    function getUserByUid(uid) {
-      return state.users.find(u => u.uid === uid) || (state.user?.uid === uid ? state.user : null);
-    }
-    function getUserLabel(u) {
-      return u ? (u.displayName || u.username || u.uid) : 'User';
-    }
-    function isVerifiedOwnerSync(u) {
-      if (!u) return false;
-      const obj = typeof u === 'string' ? getUserByUid(u) : u;
-      return !!obj?.isVerifiedOwner;
-    }
-    function getCrownHtml(u) {
-      return isVerifiedOwnerSync(u) ? '<span title="Verified Owner" class="text-amber-300 text-xs">👑</span>' : '';
-    }
-    function renderAvatarContent(el, u, label) {
-      if (!el) return;
-      if (u?.avatarUrl) {
-        el.innerHTML = `<img src="${escapeHtml(u.avatarUrl)}" alt="" class="w-full h-full object-cover" />`;
-      } else {
-        el.style.background = u?.color || '#5865f2';
-        el.textContent = (label || 'U')[0].toUpperCase();
-      }
-    }
-    function getActiveServer() {
-      return state.servers.find(s => s.id === state.activeServerId) || null;
-    }
-    function isUserInServer(srv, uid = state.user?.uid) {
-      if (!srv || !uid) return false;
-      return srv.isDefault || srv.id === 'srv-1' || srv.ownerId === uid || (srv.memberIds || []).includes(uid);
-    }
-    function getUserServers(uid = state.user?.uid) {
-      return state.servers.filter(s => isUserInServer(s, uid));
-    }
-    function ensureUserInServer(srv, uid = state.user?.uid) {
-      if (!srv || !uid) return;
-      srv.memberIds = Array.from(new Set([...(srv.memberIds || []), uid]));
-    }
-    function getCurrentScope() {
-      const srv = getActiveServer();
-      if (!srv) {
-        if (!state.user || !state.activeDmUid) return 'dm:none';
-        return `dm:${[state.user.uid, state.activeDmUid].sort().join('_')}`;
-      }
-      return `${srv.id}:${state.activeChannelId || srv.channels[0]?.id || 'ch-general'}`;
-    }
-    function getMaxFileBytesForContext() {
-      const srv = getActiveServer();
-      const ch = srv?.channels?.find(c => c.id === state.activeChannelId);
-      return ch?.name === 'media-lab' ? MEDIA_LAB_MAX_FILE_BYTES : DEFAULT_MAX_FILE_BYTES;
-    }
-    function parseServerInvite(text) {
-      if (!text || !text.startsWith(INVITE_PREFIX) || !text.endsWith(INVITE_SUFFIX)) return null;
-      try { return JSON.parse(text.slice(INVITE_PREFIX.length, -INVITE_SUFFIX.length)); } catch (_) { return null; }
-    }
-    function formatMessageText(text) {
-      return escapeHtml(text).replace(/@([A-Za-z0-9_.-]+)/g, '<span class="px-1 rounded bg-discord-brand/25 text-indigo-200 font-medium">@$1</span>');
-    }
-    function openContextMenu(x, y, msgId) {
-      contextMenuMessageId = msgId;
-      const menu = document.getElementById('message-context-menu');
-      if (!menu) return;
-      menu.style.left = `${Math.min(x, window.innerWidth - 170)}px`;
-      menu.style.top = `${Math.min(y, window.innerHeight - 150)}px`;
-      menu.classList.remove('hidden');
-    }
-    function hideContextMenu() {
-      contextMenuMessageId = null;
-      document.getElementById('message-context-menu')?.classList.add('hidden');
-    }
-    function setMobileChannelsDrawer(open) {
-      const el = document.getElementById('channel-sidebar');
-      const bd = document.getElementById('drawer-backdrop');
-      if (el) el.classList.toggle('-translate-x-[140%]', !open);
-      if (bd) bd.classList.toggle('hidden', !open);
-    }
-    function setMemberSidebar(open) {
-      state.memberSidebarOpen = !!open;
-      const el = document.getElementById('member-sidebar');
-      if (el) {
-        el.classList.toggle('hidden', !open);
-        el.classList.toggle('translate-x-full', !open);
-      }
-    }
-    async function declineOrCancelDmCall(kind) {
-      const call = state.dmCall;
-      stopDefaultRingtone();
-      if (call?.peerUid) await sendVoiceSignal(call.peerUid, call.channelId, kind, { callId: call.callId });
-      state.dmCall = { phase: 'idle', callId: null, peerUid: null, channelId: null, isCaller: false };
-      renderDmCallModal();
-    }
-    async function broadcastStorageAlert() {
-      showToast('Storage alert broadcast requires the Supabase Edge Function.');
+      return { salt: Array.from(salt).map(b => b.toString(16).padStart(2, '0')).join(''), hash: Array.from(new Uint8Array(bits)).map(b => b.toString(16).padStart(2, '0')).join(''), iterations };
     }
 
-    // Event Wiring
-    document.getElementById('header-invite-btn').onclick = openChannelInviteModal;
-    document.getElementById('header-call-btn').onclick = () => {
-      if (state.activeDmUid) startDmVoiceCall(state.activeDmUid);
-    };
+    // Event wiring
+    document.getElementById('open-voice-tab-btn').onclick = () => { voiceStageOpen = !voiceStageOpen; renderVoiceStageTab(); };
+    document.getElementById('stage-mute-btn').onclick = () => document.getElementById('mute-btn').click();
+    document.getElementById('stage-leave-btn').onclick = () => document.getElementById('disconnect-voice-btn').click();
+    document.getElementById('header-call-btn').onclick = () => { if (state.activeDmUid) startDmVoiceCall(state.activeDmUid); };
     document.getElementById('accept-dm-call-btn').onclick = acceptIncomingDmCall;
-    document.getElementById('decline-dm-call-btn').onclick = () => declineOrCancelDmCall('call-decline');
-    document.getElementById('cancel-dm-call-btn').onclick = () => declineOrCancelDmCall('call-cancel');
+    document.getElementById('decline-dm-call-btn').onclick = async () => { stopDefaultRingtone(); if (state.dmCall.peerUid) await sendVoiceSignal(state.dmCall.peerUid, state.dmCall.channelId, 'call-decline', {}); state.dmCall = { phase: 'idle' }; renderDmCallModal(); };
+    document.getElementById('cancel-dm-call-btn').onclick = async () => { stopDefaultRingtone(); if (state.dmCall.peerUid) await sendVoiceSignal(state.dmCall.peerUid, state.dmCall.channelId, 'call-cancel', {}); state.dmCall = { phase: 'idle' }; renderDmCallModal(); };
     document.getElementById('self-profile-trigger').onclick = openSelfProfileModal;
 
     document.querySelectorAll('[data-status]').forEach(btn => {
       btn.onclick = async () => {
-        if (!state.user) return;
-        if (isGuestUser()) return showToast('Guests cannot change their status.');
+        if (!state.user || isGuestUser()) return showToast('Guests cannot change status.');
         state.user.status = btn.dataset.status;
-        const idx = state.users.findIndex(u => u.uid === state.user.uid);
-        if (idx >= 0) state.users[idx].status = state.user.status;
         savePersistedState();
-        await syncProfileToSupabase({ ...state.user, status: getEffectiveStatus(state.user) });
+        await syncProfileToSupabase(state.user);
         renderAll();
-        openSelfProfileModal();
         showToast(`Status set to ${state.user.status}`);
       };
     });
 
     document.getElementById('open-user-settings-btn').onclick = () => {
-      if (!state.user) return;
-      if (isGuestUser()) return showToast('Guests cannot personalize their account.');
+      if (!state.user || isGuestUser()) return showToast('Guests cannot personalize their account.');
       closeModal('self-profile-modal');
       draftPfpDataUrl = state.user.avatarUrl || null;
       document.getElementById('settings-display-name').value = getUserLabel(state.user);
@@ -2640,627 +2129,303 @@
       document.getElementById('settings-voice-gain').value = String(userPrefs.voiceGain ?? 1);
       document.getElementById('settings-noise-suppression').checked = !!userPrefs.noiseSuppression;
       document.getElementById('settings-echo-cancellation').checked = !!userPrefs.echoCancellation;
-      const prev = document.getElementById('settings-pfp-preview');
-      renderAvatarContent(prev, { ...state.user, avatarUrl: draftPfpDataUrl }, getUserLabel(state.user));
+      document.getElementById('settings-push-notifications').checked = !!userPrefs.pushNotifications;
+      document.getElementById('settings-compact-mode').checked = !!userPrefs.compactMode;
+      renderAvatarContent(document.getElementById('settings-pfp-preview'), { ...state.user, avatarUrl: draftPfpDataUrl }, getUserLabel(state.user));
       openModal('user-settings-modal');
     };
 
     document.getElementById('upload-pfp-btn').onclick = () => document.getElementById('pfp-file-input').click();
     document.getElementById('pfp-file-input').onchange = e => {
       const file = e.target.files?.[0];
-      if (!file) return;
-      if (file.size > MAX_PFP_BYTES) { e.target.value = ''; return showToast('Profile picture must be 3 MB or smaller.'); }
+      if (!file || file.size > MAX_PFP_BYTES) return;
       const reader = new FileReader();
       reader.onload = ev => {
         const img = new Image();
         img.onload = () => {
           const scale = Math.min(1, MAX_PFP_DIM / Math.max(img.width, img.height));
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, Math.round(img.width * scale));
-          canvas.height = Math.max(1, Math.round(img.height * scale));
-          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-          draftPfpDataUrl = canvas.toDataURL('image/webp', 0.88);
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.width * scale)); c.height = Math.max(1, Math.round(img.height * scale));
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          draftPfpDataUrl = c.toDataURL('image/webp', 0.88);
           document.getElementById('settings-pfp-preview').innerHTML = `<img src="${draftPfpDataUrl}" alt="" class="w-full h-full object-cover" />`;
         };
         img.src = ev.target.result;
       };
       reader.readAsDataURL(file);
-      e.target.value = '';
     };
 
     document.getElementById('user-settings-form').onsubmit = async e => {
       e.preventDefault();
       if (!state.user || isGuestUser()) return;
-      const newName = document.getElementById('settings-display-name').value.trim().slice(0, 32);
-      if (!newName) return;
-      const newColor = document.getElementById('settings-profile-color').value || state.user.color || '#5865f2';
-      userPrefs.voiceGain = Number(document.getElementById('settings-voice-gain').value || 1);
+      state.user.displayName = document.getElementById('settings-display-name').value.trim().slice(0, 32) || state.user.username;
+      state.user.color = document.getElementById('settings-profile-color').value || '#5865f2';
+      state.user.avatarUrl = draftPfpDataUrl;
+      userPrefs.voiceGain = Number(document.getElementById('settings-voice-gain').value) || 1;
       userPrefs.noiseSuppression = document.getElementById('settings-noise-suppression').checked;
       userPrefs.echoCancellation = document.getElementById('settings-echo-cancellation').checked;
-      localStorage.setItem('coolcord_user_prefs_v1', JSON.stringify(userPrefs));
-
-      state.user.displayName = newName;
-      state.user.color = newColor;
-      state.user.avatarUrl = draftPfpDataUrl;
-      const idx = state.users.findIndex(u => u.uid === state.user.uid);
-      if (idx >= 0) {
-        state.users[idx].displayName = newName;
-        state.users[idx].color = newColor;
-        state.users[idx].avatarUrl = draftPfpDataUrl;
-      }
-      savePersistedState();
+      userPrefs.pushNotifications = document.getElementById('settings-push-notifications').checked;
+      userPrefs.compactMode = document.getElementById('settings-compact-mode').checked;
+      if (voiceGainNode) voiceGainNode.gain.value = userPrefs.voiceGain;
+      savePrefs(); savePersistedState();
       await syncProfileToSupabase(state.user);
-      closeModal('user-settings-modal');
-      renderAll();
-      showToast('Profile settings saved.');
+      closeModal('user-settings-modal'); renderAll();
+      showToast('User settings saved.');
     };
 
-    document.getElementById('guest-continue-btn').onclick = async () => {
-      const label = `Guest${guestCounter++}`;
-      const uid = 'guest_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-      const guestUser = {
-        uid,
-        displayName: label,
-        username: label.toLowerCase(),
-        usernameLower: label.toLowerCase(),
-        color: '#949ba4',
-        roles: [],
-        status: 'invisible',
-        isGuest: true,
-        guestExpiresAt: Date.now() + (83 * 24 * 60 * 60 * 1000)
-      };
-      state.users.push(guestUser);
-      state.user = guestUser;
-      state.activeServerId = state.servers[0]?.id || null;
-      closeModal('auth-modal');
-      savePersistedState();
-      await syncProfileToSupabase(guestUser);
-      renderAll();
-      showToast(`Signed in as ${label}`);
+    document.getElementById('open-dev-menu-btn').onclick = () => {
+      if (!isVerifiedOwnerSync(state.user)) return;
+      const sel = document.getElementById('dev-target-user');
+      sel.innerHTML = state.users.map(u => `<option value="${escapeHtml(u.uid)}">${escapeHtml(getUserLabel(u))} (@${escapeHtml(u.username)})</option>`).join('');
+      document.getElementById('dev-accent-color').value = userPrefs.accentColor || '#5865f2';
+      document.getElementById('dev-ringtone-hz').value = String(userPrefs.ringtoneHz || 587);
+      openModal('dev-menu-modal');
     };
+    document.getElementById('dev-suspend-btn').onclick = () => {
+      const uid = document.getElementById('dev-target-user').value;
+      const hrs = Math.max(1, Number(document.getElementById('dev-suspend-hours').value) || 24);
+      userPrefs.suspensions[uid] = Date.now() + hrs * 3600000;
+      savePrefs(); showToast(`Suspended user for ${hrs}h.`);
+    };
+    document.getElementById('dev-delete-user-btn').onclick = async () => {
+      const uid = document.getElementById('dev-target-user').value;
+      state.users = state.users.filter(u => u.uid !== uid);
+      savePersistedState();
+      await sbFetch(`profiles?uid=eq.${encodeURIComponent(uid)}`, { method: 'DELETE' });
+      renderMembers(); showToast('User deleted.');
+    };
+    document.getElementById('dev-save-config-btn').onclick = () => {
+      userPrefs.accentColor = document.getElementById('dev-accent-color').value;
+      userPrefs.ringtoneHz = Number(document.getElementById('dev-ringtone-hz').value) || 587;
+      document.documentElement.style.setProperty('--accent', userPrefs.accentColor);
+      savePrefs(); showToast('Overrides saved & pushed.');
+    };
+    document.getElementById('dev-send-global-btn').onclick = async () => {
+      const text = document.getElementById('dev-global-msg-input').value.trim();
+      if (!text || !state.user) return;
+      const now = Date.now();
+      const msg = { id: 'm-' + now, scope: 'srv-1:ch-general', authorId: state.user.uid, author: getUserLabel(state.user), color: state.user.color, createdAt: now, time: new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), text: `[GLOBAL] ${text}`, attachments: [], reactions: {} };
+      state.messages.push(msg); savePersistedState(); renderMessages();
+      await syncMessageToSupabase(msg);
+      document.getElementById('dev-global-msg-input').value = '';
+    };
+    document.getElementById('dev-purge-attachments-btn').onclick = () => {
+      const cutoff = Date.now() - ATTACHMENT_TTL_MS;
+      state.messages.forEach(m => { m.attachments = (m.attachments || []).filter(a => (a.uploadedAt || m.createdAt || 0) > cutoff); });
+      savePersistedState(); renderMessages(); showToast('Purged 90d+ attachments.');
+    };
+    document.getElementById('dev-broadcast-alert-btn').onclick = () => openModal('storage-alert-modal');
 
     document.getElementById('emoji-rack-btn').onclick = () => {
       if (isGuestUser()) return showToast('Guests cannot react to messages.');
       document.getElementById('gif-search-popup').classList.add('hidden');
+      const rack = document.getElementById('emoji-rack-popup');
+      if (!rack.classList.contains('hidden') && !emojiPickerCallback) { rack.classList.add('hidden'); return; }
       renderEmojiRack(emoji => {
         const inp = document.getElementById('message-input');
-        inp.value = `${inp.value}${emoji}`;
-        inp.focus();
+        inp.value = `${inp.value}${emoji}`; inp.focus();
       });
     };
 
     document.getElementById('gif-search-btn').onclick = () => {
       document.getElementById('emoji-rack-popup').classList.add('hidden');
+      const popup = document.getElementById('gif-search-popup');
+      if (!popup.classList.contains('hidden')) { popup.classList.add('hidden'); return; }
       renderGifPopup();
-    };
-
-    document.getElementById('open-dev-menu-btn').onclick = () => {
-      if (!isVerifiedOwnerSync(state.user)) return;
-      document.getElementById('dev-app-title').value = appDevConfig.appTitle;
-      document.getElementById('dev-accent-color').value = appDevConfig.accentColor;
-      openModal('dev-menu-modal');
-    };
-
-    document.getElementById('dev-save-config-btn').onclick = async () => {
-      if (!isVerifiedOwnerSync(state.user)) return;
-      appDevConfig.appTitle = document.getElementById('dev-app-title').value.trim() || appDevConfig.appTitle;
-      appDevConfig.accentColor = document.getElementById('dev-accent-color').value || '#5865f2';
-      document.title = appDevConfig.appTitle;
-      localStorage.setItem('coolcord_dev_config_v1', JSON.stringify(appDevConfig));
-      await upsertWithSchemaFallback('app_config', { key: 'dev_config', value: JSON.stringify(appDevConfig) }, 'key');
-      closeModal('dev-menu-modal');
-      showToast('App config saved and pushed.');
-    };
-
-    document.getElementById('dev-suspend-btn').onclick = async () => {
-      const uid = document.getElementById('dev-target-uid').value.trim();
-      const hours = Math.max(1, Number(document.getElementById('dev-suspend-hours').value || 24));
-      if (!uid) return;
-      appDevConfig.suspensions[uid] = Date.now() + hours * 3600 * 1000;
-      localStorage.setItem('coolcord_dev_config_v1', JSON.stringify(appDevConfig));
-      await upsertWithSchemaFallback('app_config', { key: 'dev_config', value: JSON.stringify(appDevConfig) }, 'key');
-      showToast(`Suspended ${uid} for ${hours}h.`);
-    };
-
-    document.getElementById('dev-delete-user-btn').onclick = async () => {
-      const uid = document.getElementById('dev-target-uid').value.trim();
-      if (!uid) return;
-      state.users = state.users.filter(u => u.uid !== uid);
-      await sbFetch(`profiles?uid=eq.${encodeURIComponent(uid)}`, { method: 'DELETE' });
-      savePersistedState();
-      renderMembers();
-      showToast(`Deleted user ${uid}.`);
-    };
-
-    document.getElementById('dev-send-global-btn').onclick = async () => {
-      const text = document.getElementById('dev-global-msg-input').value.trim();
-      if (!text || !state.user) return;
-      const now = Date.now();
-      const msg = {
-        id: 'm-' + now + '-global',
-        scope: getCurrentScope(),
-        authorId: state.user.uid,
-        author: getUserLabel(state.user),
-        color: state.user.color,
-        createdAt: now,
-        time: new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        text: `[GLOBAL] ${text}`,
-        replyTo: null,
-        attachments: [],
-        reactions: {}
-      };
-      state.messages.push(msg);
-      document.getElementById('dev-global-msg-input').value = '';
-      renderMessages();
-      await syncMessageToSupabase(msg);
-    };
-
-    document.getElementById('dev-purge-att-btn').onclick = () => {
-      const removed = pruneExpiredAttachments();
-      savePersistedState();
-      renderMessages();
-      showToast(removed ? `Purged ${removed} expired attachment(s).` : 'No attachments over 90 days found.');
-    };
-
-    function renderServerIconPreview(srv, iconOverride) {
-      const prev = document.getElementById('settings-server-icon-preview');
-      const src = iconOverride !== undefined ? iconOverride : srv?.iconUrl;
-      if (src) prev.innerHTML = `<img src="${escapeHtml(src)}" alt="" class="w-full h-full object-cover" />`;
-      else prev.textContent = (srv?.name || 'S').slice(0, 2).toUpperCase();
-    }
-
-    document.getElementById('upload-server-icon-btn').onclick = () => document.getElementById('server-icon-file-input').click();
-    document.getElementById('server-icon-file-input').onchange = e => {
-      const file = e.target.files?.[0];
-      const srv = getActiveServer();
-      if (!file || !srv) return;
-      const reader = new FileReader();
-      reader.onload = ev => {
-        const img = new Image();
-        img.onload = () => {
-          const scale = Math.min(1, MAX_SERVER_ICON_DIM / Math.max(img.width, img.height));
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, Math.round(img.width * scale));
-          canvas.height = Math.max(1, Math.round(img.height * scale));
-          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-          draftServerIconDataUrl = canvas.toDataURL('image/webp', 0.88);
-          srv.iconUrl = draftServerIconDataUrl;
-          savePersistedState();
-          renderServerIconPreview(srv, draftServerIconDataUrl);
-          renderServers();
-          showToast('Server icon updated.');
-        };
-        img.src = ev.target.result;
-      };
-      reader.readAsDataURL(file);
-      e.target.value = '';
-    };
-
-    document.getElementById('clear-server-icon-btn').onclick = () => {
-      const srv = getActiveServer();
-      if (!srv) return;
-      draftServerIconDataUrl = null;
-      srv.iconUrl = null;
-      savePersistedState();
-      renderServerIconPreview(srv, null);
-      renderServers();
-      showToast('Server icon reset.');
-    };
-
-    document.getElementById('delete-server-btn').onclick = () => {
-      const srv = getActiveServer();
-      if (!srv) return;
-      if (srv.isDefault || srv.id === 'srv-1') return showToast('The default General Hub server cannot be deleted.');
-      openConfirmModal('Delete Server', `Are you sure you want to permanently delete "${srv.name}"?`, 'Delete Server', () => {
-        state.servers = state.servers.filter(s => s.id !== srv.id);
-        state.activeServerId = null;
-        closeModal('settings-modal');
-        savePersistedState();
-        renderAll();
-        showToast(`Deleted "${srv.name}".`);
-      });
     };
 
     document.getElementById('message-context-menu').querySelectorAll('[data-ctx]').forEach(btn => {
       btn.onclick = () => {
         const id = contextMenuMessageId; const action = btn.dataset.ctx;
-        hideContextMenu();
+        document.getElementById('message-context-menu').classList.add('hidden');
         if (!id) return;
         if (action === 'reply') startReply(id);
-        if (action === 'react') toggleReaction(id, '👍');
+        if (action === 'react') {
+          if (isGuestUser()) return showToast('Guests cannot react to messages.');
+          document.getElementById('gif-search-popup').classList.add('hidden');
+          renderEmojiRack(emoji => toggleReaction(id, emoji));
+        }
         if (action === 'edit') openEditModal(id);
         if (action === 'delete') deleteMessage(id);
       };
     });
-    document.addEventListener('click', e => { if (!e.target.closest('#message-context-menu')) hideContextMenu(); });
 
-    document.getElementById('dismiss-storage-alert-btn').onclick = () => {
-      if (state.user && state.storageAlert?.id) { try { localStorage.setItem(`discord_seen_alert_${state.user.uid}`, state.storageAlert.id); } catch (_) {} }
-      closeModal('storage-alert-modal');
-    };
-    document.getElementById('broadcast-storage-alert-btn').onclick = broadcastStorageAlert;
-    document.getElementById('prune-attachments-now-btn').onclick = () => {
-      const removed = pruneExpiredAttachments();
-      savePersistedState(); renderMessages();
-      showToast(removed ? `Pruned ${removed} expired attachment(s).` : 'No attachments over 90 days found.');
+    document.addEventListener('click', e => {
+      if (!e.target.closest('#message-context-menu')) document.getElementById('message-context-menu').classList.add('hidden');
+      if (!e.target.closest('#emoji-rack-popup, #emoji-rack-btn, [data-add-rx]')) {
+        emojiPickerCallback = null;
+        document.getElementById('emoji-rack-popup')?.classList.add('hidden');
+      }
+      if (!e.target.closest('#gif-search-popup, #gif-search-btn')) {
+        document.getElementById('gif-search-popup')?.classList.add('hidden');
+      }
+    });
+
+    document.getElementById('guest-continue-btn').onclick = () => {
+      const count = (state.users.filter(u => u.isGuest).length || 0) + 1;
+      const guestName = `Guest${count}`;
+      const guestUser = { uid: `guest_${Date.now()}_${count}`, displayName: guestName, username: guestName.toLowerCase(), usernameLower: guestName.toLowerCase(), color: '#64748b', roles: ['Guest'], status: 'invisible', isGuest: true };
+      state.user = guestUser; state.users.push(guestUser);
+      state.activeServerId = state.servers[0]?.id || null;
+      closeModal('auth-modal'); savePersistedState(); renderAll();
+      showToast(`Signed in as ${guestName}`);
     };
 
-    document.getElementById('tab-register').onclick = () => _setAuthMode('register');
-    document.getElementById('tab-login').onclick = () => _setAuthMode('login');
+    document.getElementById('tab-register').onclick = () => { state.authMode = 'register'; document.getElementById('display-name-field').classList.remove('hidden'); document.getElementById('auth-submit-btn').textContent = 'Create Account'; };
+    document.getElementById('tab-login').onclick = () => { state.authMode = 'login'; document.getElementById('display-name-field').classList.add('hidden'); document.getElementById('auth-submit-btn').textContent = 'Log In'; };
 
     document.getElementById('auth-form').onsubmit = async e => {
       e.preventDefault();
-      const submitBtn = document.getElementById('auth-submit-btn');
-      document.getElementById('auth-error').classList.add('hidden');
       const usernameRaw = document.getElementById('auth-username').value.trim();
       const usernameLower = usernameRaw.toLowerCase();
       const password = document.getElementById('auth-password').value;
-
-      if (!/^[a-z0-9_.-]{3,24}$/.test(usernameLower)) return _showAuthError('Username must be 3-24 characters (letters, numbers, _, ., -).');
-      if (password.length < 6) return _showAuthError('Password must be at least 6 characters.');
-
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.textContent = state.authMode === 'register' ? 'Creating Account...' : 'Logging In...';
-      }
-
-      try {
-        const pullResult = await _pullFromSupabase();
-        const supabaseReachable = pullResult?.ok !== false;
-
-        if (state.authMode === 'register') {
-          const displayName = (document.getElementById('auth-display-name').value.trim() || usernameRaw).slice(0, 32);
-          if (state.users.some(u => u.usernameLower === usernameLower)) return _showAuthError('That username is already owned by another account.');
-          const { salt, hash, iterations } = await _hashPassword(password);
-          const uid = _generateUniqueUserId();
-          const newUser = { uid, displayName, username: usernameRaw, usernameLower, color: state.selectedColor, roles: ['Member'], passwordSalt: salt, passwordHash: hash, iterations, status: 'online', avatarUrl: null, isVerifiedOwner: false };
-          state.users.push(newUser);
-          state.user = newUser;
-          if (state.servers[0] && !state.servers[0].ownerId) state.servers[0].ownerId = uid;
-          state.activeServerId = state.servers[0]?.id || null;
-          document.getElementById('auth-password').value = '';
-          _closeModal('auth-modal');
-          _savePersistedState();
-          if (supabaseReachable) {
-            await syncProfileToSupabase(newUser);
-            await _pullFromSupabase();
-          } else {
-            showToast('Supabase unreachable — signed in locally.');
-          }
-          renderAll();
-          _maybeShowStorageAlert();
-          showToast(`Account created (${uid})`);
-          return;
-        }
-
+      await pullFromSupabase();
+      if (state.authMode === 'register') {
+        if (state.users.some(u => u.usernameLower === usernameLower)) return showToast('Username already taken.');
+        const { salt, hash, iterations } = await hashPassword(password);
+        const u = { uid: 'usr_' + Date.now(), displayName: document.getElementById('auth-display-name').value.trim() || usernameRaw, username: usernameRaw, usernameLower, color: state.selectedColor, roles: ['Member'], passwordSalt: salt, passwordHash: hash, iterations, status: 'online', isVerifiedOwner: false };
+        state.users.push(u); state.user = u; state.activeServerId = state.servers[0]?.id || null;
+        await syncProfileToSupabase(u);
+      } else {
         const account = state.users.find(u => u.usernameLower === usernameLower);
-        if (!account) return _showAuthError('Invalid username or password.');
-        let validPassword = false;
+        if (!account) return showToast('Invalid credentials.');
         if (account.passwordSalt && account.passwordHash) {
-          const computed = await _hashPassword(password, account.passwordSalt, account.iterations || 250000);
-          validPassword = typeof constantTimeEqualHex === 'function'
-            ? constantTimeEqualHex(computed.hash, account.passwordHash)
-            : computed.hash === account.passwordHash;
-        } else if (account.passwordHash) {
-          validPassword = account.passwordHash === password || account.passwordHash === btoa(password);
-        } else {
-          validPassword = true;
+          const check = await hashPassword(password, account.passwordSalt, account.iterations || 250000);
+          if (check.hash !== account.passwordHash) return showToast('Invalid credentials.');
         }
-        if (!validPassword) return _showAuthError('Invalid username or password.');
-        state.user = account;
-        const myServers = typeof getUserServers === 'function' ? getUserServers(account.uid) : state.servers;
-        state.activeServerId = myServers[0]?.id || null;
-        if (state.activeServerId) {
-          const firstCh = myServers[0].channels.find(c => c.type === 'text') || myServers[0].channels[0];
-          if (firstCh) state.activeChannelId = firstCh.id;
-        }
-        document.getElementById('auth-password').value = '';
-        _closeModal('auth-modal');
-        _savePersistedState();
-        if (supabaseReachable) await _pullFromSupabase();
-        renderAll();
-        _maybeShowStorageAlert();
-        showToast(`Welcome back, ${typeof getUserLabel === 'function' ? getUserLabel(account) : account.displayName}`);
-      } catch (err) {
-        _showAuthError(err?.message || 'Could not complete request.');
-      } finally {
-        if (submitBtn) {
-          submitBtn.disabled = false;
-          submitBtn.textContent = state.authMode === 'register' ? 'Create Account' : 'Log In';
-        }
+        state.user = account; state.activeServerId = state.servers[0]?.id || null;
       }
-    };
-
-    document.getElementById('logout-btn').onclick = () => {
-      leaveVoiceChannel(true);
-      state.user = null;
-      state.activeServerId = null;
-      savePersistedState();
-      document.getElementById('auth-password').value = '';
-      setAuthMode('login');
-      openModal('auth-modal');
-    };
-    document.getElementById('home-btn').onclick = () => { state.activeServerId = null; setMobileChannelsDrawer(false); savePersistedState(); renderAll(); };
-    document.getElementById('add-server-btn').onclick = () => {
-      if (isGuestUser()) return showToast('Guests cannot create servers.');
-      openModal('server-modal');
-    };
-
-    document.getElementById('create-server-form').onsubmit = e => {
-      e.preventDefault();
-      if (isGuestUser()) return showToast('Guests cannot create servers.');
-      const name = document.getElementById('new-server-name').value.trim();
-      if (!name || !state.user) return;
-      const srv = { id: 'srv-' + Date.now(), name, iconUrl: null, ownerId: state.user.uid, memberIds: [state.user.uid], roles: [], channels: [{ id: 'ch-' + Date.now(), name: 'general', type: 'text', topic: '' }] };
-      state.servers.push(srv);
-      state.activeServerId = srv.id;
-      state.activeChannelId = srv.channels[0].id;
-      document.getElementById('new-server-name').value = '';
-      closeModal('server-modal');
-      savePersistedState();
-      renderAll();
-    };
-
-    function renderSettingsChannels(srv) {
-      const chHost = document.getElementById('settings-channel-list');
-      chHost.innerHTML = '';
-      srv.channels.forEach(ch => {
-        const div = document.createElement('div');
-        div.className = 'flex items-center justify-between px-3 py-1.5 rounded bg-discord-rail text-xs';
-        div.innerHTML = `<span>${ch.type === 'voice' ? '🔊' : '#'} ${escapeHtml(ch.name)}</span><button type="button" class="text-discord-red font-semibold">Delete</button>`;
-        div.querySelector('button').onclick = () => {
-          openConfirmModal('Delete Channel', `Are you sure you want to delete #${ch.name}?`, 'Delete Channel', () => {
-            srv.channels = srv.channels.filter(c => c.id !== ch.id);
-            if (state.activeChannelId === ch.id) state.activeChannelId = srv.channels[0]?.id || '';
-            savePersistedState();
-            renderSidebar();
-            renderSettingsChannels(srv);
-            renderHeader();
-            renderMessages();
-            showToast(`Deleted #${ch.name}.`);
-          });
-        };
-        chHost.appendChild(div);
-      });
-    }
-
-    document.getElementById('sidebar-header').onclick = e => {
-      if (e.target.closest('#open-dev-menu-btn')) return;
-      const srv = getActiveServer();
-      if (!srv) return;
-      const canManage = srv.ownerId === state.user?.uid || isVerifiedOwnerSync(state.user);
-      if (!canManage) {
-        if (srv.isDefault || srv.id === 'srv-1') return showToast('You cannot leave the default General Hub server.');
-        openConfirmModal('Leave Server', `Are you sure you want to leave "${srv.name}"?`, 'Leave Server', () => {
-          srv.memberIds = (srv.memberIds || []).filter(id => id !== state.user?.uid);
-          state.activeServerId = null;
-          savePersistedState();
-          renderAll();
-          showToast(`Left "${srv.name}".`);
-        });
-        return;
+      if (userPrefs.suspensions[state.user.uid] && userPrefs.suspensions[state.user.uid] > Date.now()) {
+        state.user = null; return showToast('This account is temporarily suspended.');
       }
-      draftServerIconDataUrl = srv.iconUrl || null;
-      renderServerIconPreview(srv, draftServerIconDataUrl);
-      renderSettingsChannels(srv);
-      document.getElementById('settings-role-list').innerHTML = (srv.roles || []).map(r => `<span class="px-2 py-0.5 rounded text-xs text-white" style="background:${r.color}">${escapeHtml(r.name)}</span>`).join('');
-      openModal('settings-modal');
+      closeModal('auth-modal'); savePersistedState(); renderAll();
     };
-
-    document.getElementById('add-channel-form').onsubmit = e => {
-      e.preventDefault();
-      const srv = getActiveServer();
-      if (!srv) return;
-      const name = document.getElementById('new-channel-name').value.trim().toLowerCase().replace(/\s+/g, '-');
-      const type = document.getElementById('new-channel-type').value;
-      if (!name) return;
-      srv.channels.push({ id: 'ch-' + Date.now(), name, type, topic: '' });
-      document.getElementById('new-channel-name').value = '';
-      savePersistedState();
-      renderSidebar();
-      renderSettingsChannels(srv);
-    };
-
-    document.getElementById('add-role-form').onsubmit = e => {
-      e.preventDefault();
-      const srv = getActiveServer();
-      if (!srv) return;
-      const name = document.getElementById('new-role-name').value.trim();
-      const color = document.getElementById('new-role-color').value;
-      if (!name) return;
-      srv.roles.push({ id: 'r-' + Date.now(), name, color });
-      document.getElementById('new-role-name').value = '';
-      savePersistedState();
-      document.getElementById('settings-role-list').innerHTML = srv.roles.map(r => `<span class="px-2 py-0.5 rounded text-xs text-white" style="background:${r.color}">${escapeHtml(r.name)}</span>`).join('');
-    };
-
-    document.getElementById('export-data-btn').onclick = () => {
-      const raw = localStorage.getItem(STORAGE_KEY) || '{}';
-      const blob = new Blob([raw], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a'); a.href = url; a.download = `coolcord-backup-${Date.now()}.json`; a.click();
-      URL.revokeObjectURL(url); showToast('Backup exported.');
-    };
-
-    document.getElementById('import-data-btn').onclick = () => document.getElementById('import-data-input').click();
-    document.getElementById('import-data-input').onchange = async e => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      try {
-        const text = await file.text();
-        JSON.parse(text);
-        localStorage.setItem(STORAGE_KEY, text);
-        loadPersistedState(); pruneExpiredAttachments(); renderAll();
-        showToast('Backup imported.');
-      } catch (_) { showToast('Invalid backup JSON file.'); }
-      e.target.value = '';
-    };
-
-    document.getElementById('attach-btn').onclick = () => document.getElementById('file-input').click();
-    document.getElementById('file-input').onchange = async e => {
-      const added = await readFilesWithLimit(e.target.files);
-      if (isGuestUser()) {
-        const dayKey = new Date().toISOString().slice(0, 10);
-        const used = Number(localStorage.getItem(`coolcord_guest_att_${state.user.uid}_${dayKey}`) || 0);
-        if (used + added.length > 10) {
-          e.target.value = '';
-          return showToast('Guests can send at most 10 attachments per day.');
-        }
-        localStorage.setItem(`coolcord_guest_att_${state.user.uid}_${dayKey}`, String(used + added.length));
-      }
-      state.pendingAttachments.push(...added); e.target.value = ''; renderPendingAttachments();
-    };
-
-    document.getElementById('cancel-reply-btn').onclick = () => { state.replyTo = null; document.getElementById('reply-banner').classList.add('hidden'); };
 
     document.getElementById('message-form').onsubmit = async e => {
       e.preventDefault();
       if (!state.user) return;
       const input = document.getElementById('message-input');
       let text = input.value.trim();
+      if (isGuestUser()) text = text.replace(/@[A-Za-z0-9_.-]+/g, '').trim();
       if (!text && !state.pendingAttachments.length) return;
-      if (isGuestUser()) {
-        text = text.replace(/@([A-Za-z0-9_.-]+)/g, '$1');
-      }
+      if (isGuestUser() && state.pendingAttachments.length > 10) return showToast('Guests can send at most 10 attachments.');
       const now = Date.now();
       const msg = { id: 'm-' + now + '-' + Math.random().toString(36).slice(2, 6), scope: getCurrentScope(), authorId: state.user.uid, author: getUserLabel(state.user), color: state.user.color, createdAt: now, time: new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), text, replyTo: state.replyTo, attachments: [...state.pendingAttachments], reactions: {} };
-      state.messages.push(msg);
-      input.value = ''; state.replyTo = null; state.pendingAttachments = [];
+      state.messages.push(msg); input.value = ''; state.replyTo = null; state.pendingAttachments = [];
       document.getElementById('reply-banner').classList.add('hidden');
-      document.getElementById('mention-popup').classList.add('hidden');
       savePersistedState(); renderPendingAttachments(); renderMessages();
-      const feed = document.getElementById('messages-container'); feed.scrollTop = feed.scrollHeight;
       await syncMessageToSupabase(msg);
-      if (msg.syncFailed) renderMessages();
-    };
-
-    document.getElementById('message-input').addEventListener('input', e => {
-      if (isGuestUser()) return document.getElementById('mention-popup').classList.add('hidden');
-      const val = e.target.value; const popup = document.getElementById('mention-popup');
-      const match = val.match(/(?:^|\s)@([A-Za-z0-9_.-]*)$/);
-      if (!match) return popup.classList.add('hidden');
-      const query = match[1].toLowerCase();
-      const matches = state.users.filter(u => !isBlocked(u.uid) && (u.usernameLower.includes(query) || getUserLabel(u).toLowerCase().includes(query)));
-      if (!matches.length) return popup.classList.add('hidden');
-      popup.innerHTML = matches.map(u => {
-        const label = getUserLabel(u);
-        return `<button type="button" data-mention="${escapeHtml(u.username)}" class="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-left text-xs hover:bg-discord-hover text-white"><span class="w-5 h-5 rounded-full flex items-center justify-center font-bold" style="background:${u.color}">${escapeHtml(label[0].toUpperCase())}</span><span class="truncate">${escapeHtml(label)} <span class="text-discord-muted">@${escapeHtml(u.username)}</span></span></button>`;
-      }).join('');
-      popup.querySelectorAll('[data-mention]').forEach(btn => {
-        btn.onclick = () => { e.target.value = val.replace(/@([A-Za-z0-9_.-]*)$/, `@${btn.dataset.mention} `); popup.classList.add('hidden'); e.target.focus(); };
-      });
-      popup.classList.remove('hidden');
-    });
-
-    document.getElementById('edit-add-files-btn').onclick = () => document.getElementById('edit-file-input').click();
-    document.getElementById('edit-file-input').onchange = async e => {
-      const added = await readFilesWithLimit(e.target.files);
-      state.editAddedAttachments.push(...added); e.target.value = ''; renderEditAttachments();
     };
 
     document.getElementById('save-edit-btn').onclick = async () => {
       if (isGuestUser()) return showToast('Guests cannot edit messages.');
       const msg = state.messages.find(m => m.id === state.editingMsgId);
-      if (!msg) return;
+      if (!msg || !state.user || msg.authorId !== state.user.uid) return showToast('You can only edit your own messages.');
       msg.text = document.getElementById('edit-text').value.trim();
       msg.attachments = [...state.editKeepAttachments, ...state.editAddedAttachments];
       msg.edited = true;
       closeModal('edit-modal'); savePersistedState(); renderMessages();
       await syncMessageToSupabase(msg);
-      if (msg.syncFailed) renderMessages();
     };
 
+    document.getElementById('attach-btn').onclick = () => document.getElementById('file-input').click();
+    document.getElementById('file-input').onchange = async e => { state.pendingAttachments.push(...await readFilesWithLimit(e.target.files)); e.target.value = ''; renderPendingAttachments(); };
+    document.getElementById('cancel-reply-btn').onclick = () => { state.replyTo = null; document.getElementById('reply-banner').classList.add('hidden'); };
     document.getElementById('mute-btn').onclick = () => {
       if (isGuestUser()) return showToast('Guests cannot use the microphone.');
       state.voice.muted = !state.voice.muted;
       if (state.voice.stream) state.voice.stream.getAudioTracks().forEach(t => (t.enabled = !state.voice.muted));
-      document.getElementById('mute-btn').classList.toggle('bg-discord-red', state.voice.muted);
-      if (state.voice.connectedChannelId) syncVoicePresenceToSupabase(state.voice.connectedChannelId, state.voice.speaking, state.voice.muted);
-      showToast(state.voice.muted ? 'Microphone muted' : 'Microphone unmuted');
+      renderVoiceStageTab();
     };
     document.getElementById('disconnect-voice-btn').onclick = () => {
       if (state.dmCall?.phase === 'connected' && state.dmCall.peerUid) {
-        sendVoiceSignal(state.dmCall.peerUid, state.dmCall.channelId, 'call-end', { callId: state.dmCall.callId });
-        state.dmCall = { phase: 'idle', callId: null, peerUid: null, channelId: null, isCaller: false };
-        renderDmCallModal();
+        sendVoiceSignal(state.dmCall.peerUid, state.dmCall.channelId, 'call-end', {});
+        state.dmCall = { phase: 'idle' };
       }
       leaveVoiceChannel(true);
     };
-
-    document.getElementById('stop-player-btn').onclick = () => { document.getElementById('player-media-host').innerHTML = ''; document.getElementById('persistent-player').classList.add('hidden'); };
+    document.getElementById('stop-player-btn').onclick = () => {
+      document.getElementById('player-media-host').innerHTML = '';
+      document.getElementById('persistent-player').classList.add('hidden');
+      try { localStorage.removeItem(PLAYER_KEY); } catch (_) {}
+    };
+    document.getElementById('logout-btn').onclick = () => { leaveVoiceChannel(true); state.user = null; savePersistedState(); openModal('auth-modal'); };
+    document.getElementById('home-btn').onclick = () => { state.activeServerId = null; savePersistedState(); renderAll(); };
+    document.getElementById('add-server-btn').onclick = () => {
+      if (isGuestUser()) return showToast('Guests cannot create servers.');
+      openModal('server-modal');
+    };
+    document.getElementById('create-server-form').onsubmit = e => {
+      e.preventDefault();
+      if (isGuestUser()) return showToast('Guests cannot create servers.');
+      const name = document.getElementById('new-server-name').value.trim();
+      if (!name || !state.user) return;
+      const srv = { id: 'srv-' + Date.now(), name, ownerId: state.user.uid, memberIds: [state.user.uid], roles: [], channels: [{ id: 'ch-' + Date.now(), name: 'general', type: 'text', topic: '' }] };
+      state.servers.push(srv); state.activeServerId = srv.id; state.activeChannelId = srv.channels[0].id;
+      closeModal('server-modal'); savePersistedState(); renderAll();
+    };
     document.getElementById('search-input').oninput = e => { state.search = e.target.value; renderMessages(); };
-    document.getElementById('toggle-channels-btn').onclick = () => setMobileChannelsDrawer(true);
-    document.getElementById('toggle-members-btn').onclick = () => setMemberSidebar(!state.memberSidebarOpen);
-    document.getElementById('close-members-btn').onclick = () => setMemberSidebar(false);
-    document.getElementById('drawer-backdrop').onclick = () => { setMobileChannelsDrawer(false); setMemberSidebar(false); };
-
+    document.getElementById('toggle-channels-btn').onclick = () => document.getElementById('channel-sidebar').classList.remove('-translate-x-[140%]');
+    document.getElementById('toggle-members-btn').onclick = () => document.getElementById('member-sidebar').classList.toggle('hidden');
     document.querySelectorAll('[data-close-modal]').forEach(btn => btn.onclick = () => closeModal(btn.dataset.closeModal));
-    ['server-modal', 'settings-modal', 'profile-modal', 'self-profile-modal', 'user-settings-modal', 'dev-menu-modal', 'edit-modal', 'storage-alert-modal', 'confirm-modal', 'invite-server-modal'].forEach(id => {
-      const el = document.getElementById(id);
-      if (el) el.addEventListener('click', e => { if (e.target === el) closeModal(id); });
-    });
 
     document.addEventListener('visibilitychange', () => {
-      if (state.user && !isGuestUser()) {
-        syncProfileToSupabase({ ...state.user, status: getEffectiveStatus() });
-      }
+      if (state.user && !isGuestUser()) syncProfileToSupabase(state.user);
       if (document.hidden) stopDefaultRingtone();
       renderSelfFooter();
     });
 
-    window.addEventListener('pagehide', () => {
+    const markOfflineOnExit = () => {
       if (state.voice.connectedChannelId) leaveVoiceChannel(true);
-    });
-    window.addEventListener('beforeunload', () => {
-      if (state.voice.connectedChannelId) leaveVoiceChannel(true);
-    });
-
-    window.addEventListener('keydown', e => {
-      if (e.key === 'Escape') {
-        ['server-modal', 'settings-modal', 'profile-modal', 'self-profile-modal', 'user-settings-modal', 'dev-menu-modal', 'edit-modal', 'storage-alert-modal', 'confirm-modal', 'invite-server-modal'].forEach(closeModal);
-        hideContextMenu(); setMobileChannelsDrawer(false); setMemberSidebar(false);
-        document.getElementById('mention-popup').classList.add('hidden');
-        document.getElementById('emoji-rack-popup').classList.add('hidden');
-        document.getElementById('gif-search-popup').classList.add('hidden');
+      if (state.user && !isGuestUser()) {
+        const payload = JSON.stringify({
+          uid: state.user.uid,
+          display_name: state.user.displayName || state.user.username,
+          username_lower: state.user.usernameLower,
+          color: state.user.color || '#5865f2',
+          roles: state.user.roles || ['Member'],
+          password_salt: state.user.passwordSalt || '',
+          password_hash: state.user.passwordHash || '',
+          iterations: state.user.iterations || 250000,
+          status: 'invisible',
+          avatar_url: state.user.avatarUrl || null,
+          is_verified_owner: !!state.user.isVerifiedOwner
+        });
+        try {
+          fetch(`${SUPABASE_URL}/rest/v1/profiles?on_conflict=uid`, {
+            method: 'POST',
+            headers: sbHeaders({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
+            body: payload,
+            keepalive: true
+          }).catch(() => {});
+        } catch (_) {}
       }
-    });
+    };
+
+    window.addEventListener('pagehide', markOfflineOnExit);
+    window.addEventListener('beforeunload', markOfflineOnExit);
 
     (async function boot() {
-      try {
-        try {
-          const prefs = JSON.parse(localStorage.getItem('coolcord_user_prefs_v1') || 'null');
-          if (prefs && typeof prefs === 'object') userPrefs = { ...userPrefs, ...prefs };
-          const devCfg = JSON.parse(localStorage.getItem('coolcord_dev_config_v1') || 'null');
-          if (devCfg && typeof devCfg === 'object') {
-            appDevConfig = { ...appDevConfig, ...devCfg };
-            if (appDevConfig.appTitle) document.title = appDevConfig.appTitle;
-          }
-        } catch (_) {}
-        _loadPersistedState(); _pruneExpiredAttachments(); _renderColorPicker();
-        try { await _pullFromSupabase(); } catch (_) {}
-        if (state.user) {
-          const myServers = getUserServers(state.user.uid);
-          if (state.activeServerId && !myServers.some(s => s.id === state.activeServerId)) state.activeServerId = null;
-          _closeModal('auth-modal');
-        } else {
-          _setAuthMode(state.users.length ? 'login' : 'register');
-          _openModal('auth-modal');
-        }
-        renderAll(); _maybeShowStorageAlert();
-      } catch (bootErr) {
-        console.error('Boot error:', bootErr);
-        _setAuthMode('register');
-        _openModal('auth-modal');
-      }
+      loadPrefs();
+      loadPersistedState();
+      const picker = document.getElementById('color-picker');
+      AVATAR_COLORS.forEach(hex => {
+        const b = document.createElement('button'); b.type = 'button';
+        b.className = 'w-7 h-7 rounded-full border-2 border-transparent'; b.style.background = hex;
+        b.onclick = () => { state.selectedColor = hex; }; picker.appendChild(b);
+      });
+      await pullFromSupabase().catch(() => {});
+      if (state.user) closeModal('auth-modal');
+      renderAll();
+      restorePersistentMedia();
 
       setInterval(async () => {
         try {
-          await _pullFromSupabase();
+          await pullFromSupabase();
           await syncWebRtcMesh();
-          renderSelfFooter(); renderMembers(); renderMessages(); renderSidebar();
-          _maybeShowStorageAlert();
+          renderSelfFooter(); renderMembers(); renderMessages(); renderSidebar(); renderVoiceStageTab();
         } catch (_) {}
-      }, 3000);
+      }, 2500);
     })();
   </script>
 </body>
