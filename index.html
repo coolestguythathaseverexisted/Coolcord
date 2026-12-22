@@ -99,6 +99,9 @@
         <button type="submit" id="auth-submit-btn" class="w-full rounded-lg bg-discord-brand hover:bg-discord-brandHover text-white font-semibold py-2.5 text-sm transition-colors">
           Create Account
         </button>
+        <button type="button" id="guest-continue-btn" class="w-full rounded-lg bg-discord-sidebar hover:bg-discord-hover border border-discord-border text-white font-semibold py-2 text-xs transition-colors">
+          Continue as Guest
+        </button>
       </form>
     </div>
   </div>
@@ -127,7 +130,10 @@
       class="fixed md:static inset-y-0 left-[72px] z-40 w-64 shrink-0 bg-discord-sidebar flex flex-col border-r border-discord-border transition-transform duration-200 -translate-x-[140%] md:translate-x-0">
       <div id="sidebar-header" class="h-12 px-4 flex items-center justify-between border-b border-discord-border shadow-sm shrink-0 cursor-pointer hover:bg-discord-hover/50">
         <h2 id="sidebar-title" class="font-bold text-sm text-white truncate">Direct Messages</h2>
-        <span id="sidebar-gear" class="text-xs text-discord-muted hidden">Settings</span>
+        <div class="flex items-center gap-2">
+          <button type="button" id="open-dev-menu-btn" class="hidden text-[11px] px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-200 font-semibold">Dev</button>
+          <span id="sidebar-gear" class="text-xs text-discord-muted hidden">Settings</span>
+        </div>
       </div>
 
       <div id="channel-list" class="flex-1 overflow-y-auto p-2 space-y-2.5"></div>
@@ -218,12 +224,16 @@
       <!-- Message Composer -->
       <div class="px-3 sm:px-4 pb-4 pt-1 shrink-0 relative">
         <div id="mention-popup" class="hidden absolute bottom-full left-4 right-4 sm:right-auto sm:w-72 mb-2 rounded-lg bg-discord-rail border border-discord-border shadow-2xl max-h-52 overflow-y-auto z-30 p-1"></div>
+        <div id="emoji-rack-popup" class="hidden absolute bottom-full left-4 right-4 sm:right-auto sm:w-80 mb-2 rounded-lg bg-discord-rail border border-discord-border shadow-2xl max-h-64 overflow-y-auto z-30 p-2 space-y-2"></div>
+        <div id="gif-search-popup" class="hidden absolute bottom-full left-4 right-4 sm:right-auto sm:w-96 mb-2 rounded-lg bg-discord-rail border border-discord-border shadow-2xl max-h-72 overflow-y-auto z-30 p-2 space-y-2"></div>
 
         <form id="message-form" class="flex items-center gap-2 rounded-lg bg-discord-input px-3 py-2 border border-discord-border focus-within:border-discord-brand">
           <button type="button" id="attach-btn" title="Attach files (up to 34 MB; 24 MB in #media-lab)"
             class="w-7 h-7 rounded-full bg-discord-muted/20 hover:bg-discord-muted/35 text-white font-bold flex items-center justify-center shrink-0">
             +
           </button>
+          <button type="button" id="emoji-rack-btn" title="Emoji Rack" class="px-2 py-1 rounded bg-discord-sidebar hover:bg-discord-hover text-xs shrink-0">😀</button>
+          <button type="button" id="gif-search-btn" title="Search GIFs" class="px-2 py-1 rounded bg-discord-sidebar hover:bg-discord-hover text-[11px] font-bold text-indigo-300 shrink-0">GIF</button>
           <input id="file-input" type="file" multiple class="hidden" />
           <input id="message-input" type="text" autocomplete="off" placeholder="Message #general"
             class="flex-1 bg-transparent text-sm text-white placeholder-discord-muted focus:outline-none min-w-0" />
@@ -363,11 +373,67 @@
           <input id="settings-username-locked" type="text" disabled
             class="w-full rounded-lg bg-discord-rail/60 border border-discord-border px-3 py-2 text-sm text-discord-muted cursor-not-allowed" />
         </div>
+        <div class="grid grid-cols-2 gap-3 text-xs">
+          <div>
+            <label class="block font-bold uppercase text-discord-muted mb-1">Profile Color</label>
+            <input id="settings-profile-color" type="color" class="w-full h-9 rounded bg-discord-rail border border-discord-border" />
+          </div>
+          <div>
+            <label class="block font-bold uppercase text-discord-muted mb-1">Voice Input Gain</label>
+            <input id="settings-voice-gain" type="range" min="0" max="2" step="0.05" value="1" class="w-full" />
+          </div>
+          <label class="flex items-center gap-2 text-white">
+            <input id="settings-noise-suppression" type="checkbox" checked /> Noise Cancellation
+          </label>
+          <label class="flex items-center gap-2 text-white">
+            <input id="settings-echo-cancellation" type="checkbox" checked /> Echo Cancellation
+          </label>
+        </div>
         <div class="flex justify-end gap-2 pt-2 border-t border-discord-border">
           <button type="button" data-close-modal="user-settings-modal" class="px-3 py-1.5 rounded bg-discord-sidebar text-xs">Cancel</button>
           <button type="submit" class="px-4 py-1.5 rounded bg-discord-green text-white text-xs font-semibold">Save Changes</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Owner Dev Menu Modal -->
+  <div id="dev-menu-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 p-4">
+    <div class="w-full max-w-lg rounded-xl bg-discord-chat border border-amber-400/50 p-5 space-y-4 max-h-[85vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-amber-300">Owner Developer Controls</h3>
+        <button type="button" data-close-modal="dev-menu-modal" class="text-discord-muted hover:text-white">✕</button>
+      </div>
+      <div class="space-y-2 text-xs">
+        <label class="block font-bold uppercase text-discord-muted">Global Broadcast Message</label>
+        <div class="flex gap-2">
+          <input id="dev-global-msg-input" type="text" placeholder="Message all chats..." class="flex-1 rounded bg-discord-rail border border-discord-border px-3 py-1.5 text-white" />
+          <button type="button" id="dev-send-global-btn" class="px-3 py-1.5 rounded bg-discord-brand text-white font-semibold">Send</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-xs">
+        <div>
+          <label class="block font-bold uppercase text-discord-muted mb-1">App Title</label>
+          <input id="dev-app-title" type="text" class="w-full rounded bg-discord-rail border border-discord-border px-2.5 py-1.5 text-white" />
+        </div>
+        <div>
+          <label class="block font-bold uppercase text-discord-muted mb-1">Accent Color</label>
+          <input id="dev-accent-color" type="color" value="#5865f2" class="w-full h-8 rounded bg-discord-rail border border-discord-border" />
+        </div>
+      </div>
+      <div class="space-y-2 text-xs border-t border-discord-border pt-3">
+        <div class="font-bold uppercase text-discord-muted">User Moderation</div>
+        <div class="flex flex-wrap gap-2">
+          <input id="dev-target-uid" type="text" placeholder="Target uid" class="flex-1 min-w-[140px] rounded bg-discord-rail border border-discord-border px-2.5 py-1.5 text-white" />
+          <input id="dev-suspend-hours" type="number" min="1" value="24" class="w-20 rounded bg-discord-rail border border-discord-border px-2 py-1.5 text-white" />
+          <button type="button" id="dev-suspend-btn" class="px-3 py-1.5 rounded bg-amber-500 text-black font-semibold">Suspend (hrs)</button>
+          <button type="button" id="dev-delete-user-btn" class="px-3 py-1.5 rounded bg-discord-red text-white font-semibold">Delete User</button>
+        </div>
+      </div>
+      <div class="flex justify-between items-center border-t border-discord-border pt-3">
+        <button type="button" id="dev-purge-att-btn" class="px-3 py-1.5 rounded bg-discord-sidebar hover:bg-discord-hover text-xs text-white">Purge 90d+ Attachments</button>
+        <button type="button" id="dev-save-config-btn" class="px-4 py-1.5 rounded bg-discord-green text-white text-xs font-semibold">Save & Push Config</button>
+      </div>
     </div>
   </div>
 
@@ -546,6 +612,14 @@
     const STORAGE_ALERT_KEY = 'discord_storage_alert_v1';
     const AVATAR_COLORS = ['#5865f2', '#23a55a', '#f0b232', '#da373c', '#eb459e', '#00a8fc'];
     const TEXT_EXTS = new Set(['txt', 'json', 'cs', 'js', 'ts', 'py', 'html', 'css', 'md', 'xml', 'yaml', 'yml', 'csv', 'log', 'sh', 'c', 'cpp', 'h', 'java']);
+    const EMOJI_CATALOG = ['😀','😂','🥹','😍','🤩','😎','🤔','😭','😡','👍','👎','❤️','🔥','🎉','🙏','💯','👀','✨','💀','🫡','🤝','🎶','🎧','🚀','✅','❌','⚠️','👑'];
+    const GIF_PRESETS = [
+      { title: 'GG', url: 'https://media.tenor.com/images/4f8e1a6c5a3e/tenor.gif' },
+      { title: 'Party', url: 'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif' },
+      { title: 'Thumbs Up', url: 'https://media.giphy.com/media/111ebonMs90YLu/giphy.gif' },
+      { title: 'Shocked', url: 'https://media.giphy.com/media/5VKbvrjxpVJCM/giphy.gif' }
+    ];
+
     // Replace or prepend your own TURN credentials (e.g. Metered.ca / Cloudflare Calls) here if public relays fail.
     const CUSTOM_ICE_SERVERS = [
       { urls: 'stun:stun.relay.metered.ca:80' },
@@ -589,6 +663,18 @@
     let inviteTargetUid = null;
     let voiceHeartbeatTimer = null;
     let voiceSignalPollTimer = null;
+    let guestCounter = 1;
+    let userPrefs = {
+      noiseSuppression: true,
+      echoCancellation: true,
+      voiceGain: 1,
+      emojiUsage: {}
+    };
+    let appDevConfig = {
+      appTitle: 'Coolcord — the coolest chat platform',
+      accentColor: '#5865f2',
+      suspensions: {}
+    };
     const peerConnections = new Map();
     const remoteAudioEls = new Map();
     const processedSignalIds = new Set();
@@ -734,6 +820,76 @@
         return { ok: false, error: `${res.status}: ${res.message}` };
       }
       return { ok: false, error: 'Schema retry limit reached' };
+    }
+
+    function isGuestUser(u = state.user) {
+      return !!u?.isGuest;
+    }
+
+    function getEffectiveStatus(u = state.user) {
+      if (!u) return 'invisible';
+      if (isGuestUser(u)) return 'invisible';
+      const base = u.status || 'online';
+      if (base === 'dnd') return 'dnd';
+      if (base === 'idle') return 'idle';
+      if (base === 'invisible') return 'invisible';
+      return document.hidden ? 'idle' : 'online';
+    }
+
+    function isGifUrl(text) {
+      return /^https?:\/\/\S+\.(gif|webp)(\?\S*)?$/i.test(String(text || '').trim()) || /tenor\.com|giphy\.com/i.test(String(text || ''));
+    }
+
+    function recordEmojiUsage(emoji) {
+      userPrefs.emojiUsage[emoji] = (userPrefs.emojiUsage[emoji] || 0) + 1;
+    }
+
+    function renderEmojiRack(onPick) {
+      const rack = document.getElementById('emoji-rack-popup');
+      const top = Object.entries(userPrefs.emojiUsage)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5)
+        .map(([e]) => e);
+      const makeBtn = e => `<button type="button" data-pick-emoji="${e}" class="p-1.5 rounded hover:bg-discord-hover text-base">${e}</button>`;
+      rack.innerHTML = `
+        ${top.length ? `<div class="text-[10px] font-bold uppercase text-discord-muted">Most Used</div><div class="flex gap-1 flex-wrap">${top.map(makeBtn).join('')}</div>` : ''}
+        <div class="text-[10px] font-bold uppercase text-discord-muted">All Emojis</div>
+        <div class="grid grid-cols-7 gap-1">${EMOJI_CATALOG.map(makeBtn).join('')}</div>`;
+      rack.querySelectorAll('[data-pick-emoji]').forEach(btn => {
+        btn.onclick = () => {
+          const emoji = btn.dataset.pickEmoji;
+          recordEmojiUsage(emoji);
+          rack.classList.add('hidden');
+          onPick(emoji);
+        };
+      });
+      rack.classList.remove('hidden');
+    }
+
+    function renderGifPopup() {
+      const popup = document.getElementById('gif-search-popup');
+      popup.innerHTML = `
+        <input id="gif-query-input" type="search" placeholder="Filter GIFs or paste URL..." class="w-full rounded bg-discord-rail border border-discord-border px-2.5 py-1.5 text-xs text-white" />
+        <div id="gif-results" class="grid grid-cols-2 gap-1.5"></div>`;
+      const input = popup.querySelector('#gif-query-input');
+      const results = popup.querySelector('#gif-results');
+      const draw = () => {
+        const q = input.value.trim().toLowerCase();
+        const items = GIF_PRESETS.filter(g => !q || g.title.toLowerCase().includes(q) || g.url.toLowerCase().includes(q));
+        results.innerHTML = items.map(g => `<button type="button" data-gif="${escapeHtml(g.url)}" class="rounded overflow-hidden border border-discord-border bg-discord-rail p-1 text-left"><img src="${escapeHtml(g.url)}" alt="${escapeHtml(g.title)}" class="w-full h-20 object-cover rounded" /><div class="text-[10px] text-white truncate mt-1">${escapeHtml(g.title)}</div></button>`).join('');
+        results.querySelectorAll('[data-gif]').forEach(btn => {
+          btn.onclick = () => {
+            const url = btn.dataset.gif;
+            popup.classList.add('hidden');
+            const inp = document.getElementById('message-input');
+            inp.value = url;
+            document.getElementById('message-form').requestSubmit();
+          };
+        });
+      };
+      input.oninput = draw;
+      draw();
+      popup.classList.remove('hidden');
     }
 
     async function syncProfileToSupabase(u) {
@@ -916,7 +1072,6 @@
           { urls: 'stun:stun.l.google.com:19302' },
           { urls: 'stun:stun1.l.google.com:19302' },
           { urls: 'stun:stun.cloudflare.com:3478' },
-          // Public TURN relay fallbacks for Phone <-> PC / strict NATs.
           {
             urls: [
               'turn:openrelay.metered.ca:80',
@@ -1026,6 +1181,7 @@
 
     function startDefaultRingtone() {
       stopDefaultRingtone();
+      if (getEffectiveStatus(state.user) === 'dnd' || document.hidden) return;
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return;
@@ -1085,6 +1241,7 @@
     async function startDmVoiceCall(peerUid) {
       if (!state.user || !peerUid || peerUid === state.user.uid) return;
       if (isBlocked(peerUid)) return showToast('You cannot call a blocked user.');
+      if (state.voice.connectedChannelId) leaveVoiceChannel(true);
       const pair = [state.user.uid, peerUid].sort().join('_');
       const callId = `call-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const channelId = `dmvc:${pair}`;
@@ -1098,6 +1255,9 @@
       const call = state.dmCall;
       if (!call || call.phase !== 'incoming') return;
       stopDefaultRingtone();
+      if (state.voice.connectedChannelId && state.voice.connectedChannelId !== call.channelId) {
+        leaveVoiceChannel(true);
+      }
       state.dmCall = { ...call, phase: 'connected' };
       renderDmCallModal();
       await joinVoiceChannel({ id: call.channelId, name: `Call with ${getUserLabel(getUserByUid(call.peerUid)) || 'User'}` });
@@ -1110,12 +1270,13 @@
     function renderSelfFooter() {
       if (!state.user) return;
       const label = getUserLabel(state.user);
-      const status = state.user.status || 'online';
+      const status = getEffectiveStatus(state.user);
       document.getElementById('self-name').innerHTML = `<span class="truncate">${escapeHtml(label)}</span> ${getCrownHtml(state.user)}`;
       document.getElementById('self-id').textContent = `@${state.user.username} · ${status}`;
       const av = document.getElementById('self-avatar');
       av.className = `w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs text-white shrink-0 overflow-hidden ${STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online}`;
       renderAvatarContent(av, state.user, label);
+      document.getElementById('open-dev-menu-btn')?.classList.toggle('hidden', !isVerifiedOwnerSync(state.user));
 
       const incomingCount = (state.friendRequests || []).filter(r => r.toUid === state.user.uid && r.status === 'pending').length;
       const badge = document.getElementById('dm-request-badge');
@@ -1273,14 +1434,17 @@
                 </span>
                 <span class="truncate">${escapeHtml(labelText)}</span>
               </button>
+              <button type="button" title="View profile" class="px-1.5 py-0.5 rounded bg-discord-sidebar hover:bg-discord-hover text-discord-muted hover:text-white text-[10px] font-semibold shrink-0">Profile</button>
               <button type="button" title="Invite to server" class="px-1.5 py-0.5 rounded bg-discord-brand/25 hover:bg-discord-brand text-indigo-200 hover:text-white text-[10px] font-semibold shrink-0">Invite</button>`;
-            row.querySelector('button:first-child').onclick = () => {
+            const btns = row.querySelectorAll('button');
+            btns[0].onclick = () => {
               state.activeDmUid = u.uid;
               setMobileChannelsDrawer(false);
               savePersistedState();
               renderAll();
             };
-            row.querySelector('button:last-child').onclick = () => inviteFriendToServer(u.uid);
+            btns[1].onclick = () => openProfileModal(u.uid);
+            btns[2].onclick = () => inviteFriendToServer(u.uid);
             list.appendChild(row);
           });
 
@@ -1362,8 +1526,9 @@
             const speaking = isSelf ? state.voice.speaking : !!vp.speaking;
             const lvl = speaking ? (isSelf ? Math.min(1, Math.max(0.25, state.voice.loudness || 0)) : 0.65) : 0;
             const label = getUserLabel(u);
-            const vcRow = document.createElement('div');
-            vcRow.className = 'flex items-center gap-2 pl-7 pr-2 py-1 text-xs';
+            const vcRow = document.createElement('button');
+            vcRow.type = 'button';
+            vcRow.className = 'w-full flex items-center gap-2 pl-7 pr-2 py-1 text-xs hover:bg-discord-hover/60 rounded text-left';
             const status = u.status || 'online';
             const nameStyle = lvl > 0 ? `color: rgb(${Math.round(52 + lvl * 80)}, ${Math.round(211 + lvl * 44)}, ${Math.round(153 + lvl * 50)});` : '';
             vcRow.innerHTML = `
@@ -1372,6 +1537,7 @@
               </span>
               <span class="truncate font-medium" style="${nameStyle}">${escapeHtml(label)}</span>
               ${getCrownHtml(u)}`;
+            vcRow.onclick = () => openProfileModal(u.uid);
             wrap.appendChild(vcRow);
           });
           list.appendChild(wrap);
@@ -1396,7 +1562,7 @@
             }
 
             if (sig.kind === 'call-invite') {
-              if (state.dmCall.phase === 'idle' && !state.voice.connectedChannelId) {
+              if (state.dmCall.phase === 'idle') {
                 state.dmCall = {
                   phase: 'incoming',
                   callId: sig.payload?.callId || sig.id,
@@ -1507,12 +1673,13 @@
     async function joinVoiceChannel(ch) {
       if (state.voice.connectedChannelId === ch.id) return;
       leaveVoiceChannel(false);
+      const guest = isGuestUser();
       try {
-        if (navigator.mediaDevices?.getUserMedia) {
+        if (!guest && navigator.mediaDevices?.getUserMedia) {
           const stream = await navigator.mediaDevices.getUserMedia({
             audio: {
-              echoCancellation: true,
-              noiseSuppression: true,
+              echoCancellation: !!userPrefs.echoCancellation,
+              noiseSuppression: !!userPrefs.noiseSuppression,
               autoGainControl: true
             }
           });
@@ -1535,6 +1702,9 @@
             requestAnimationFrame(tick);
           };
           tick();
+        } else if (guest) {
+          state.voice.muted = true;
+          showToast('Guests join in listen-only mode.');
         }
       } catch (_) {
         showToast('Microphone unavailable; joined in listen mode.');
@@ -1636,6 +1806,7 @@
       list.forEach(msg => {
         const isOwn = state.user && msg.authorId === state.user.uid;
         const canDelete = isOwn || isVerifiedOwnerSync(state.user);
+        const canEdit = isOwn && !isGuestUser(state.user);
         const authorObj = getUserByUid(msg.authorId);
         const status = authorObj?.status || 'online';
         const showActions = activeTouchMessageId === msg.id;
@@ -1650,16 +1821,22 @@
           if (window.innerWidth < 768) { activeTouchMessageId = activeTouchMessageId === msg.id ? null : msg.id; renderMessages(); }
         };
 
-        const rxHtml = Object.entries(msg.reactions || {}).map(([emoji, users]) =>
-          `<button type="button" data-rx="${msg.id}" data-emoji="${emoji}" class="px-2 py-0.5 rounded-full text-xs border ${users.includes(state.user?.uid) ? 'bg-discord-brand/30 border-discord-brand text-white' : 'bg-discord-sidebar border-discord-border text-discord-muted'}">${emoji} ${users.length}</button>`
-        ).join('');
+        const rxHtml = Object.entries(msg.reactions || {})
+          .filter(([, users]) => Array.isArray(users) && users.length > 0)
+          .map(([emoji, users]) =>
+            `<button type="button" data-rx="${msg.id}" data-emoji="${emoji}" class="px-2 py-0.5 rounded-full text-xs border ${users.includes(state.user?.uid) ? 'bg-discord-brand/30 border-discord-brand text-white' : 'bg-discord-sidebar border-discord-border text-discord-muted'}">${emoji} ${users.length}</button>`
+          ).join('');
 
         const attsHtml = (msg.attachments || []).map(buildAttachmentHtml).join('');
         const avContent = authorObj?.avatarUrl ? `<img src="${escapeHtml(authorObj.avatarUrl)}" alt="" class="w-full h-full object-cover" />` : escapeHtml((msg.author || 'U')[0].toUpperCase());
         const textColorClass = msg.syncFailed ? 'text-red-400 font-medium' : 'text-discord-text';
         const bodyHtml = invite
           ? buildInviteBannerHtml(invite, msg.id)
-          : (msg.text ? `<div class="text-sm ${textColorClass} break-words mt-0.5">${formatMessageText(msg.text)}</div>` : '');
+          : (msg.text
+            ? (isGifUrl(msg.text)
+              ? `<img src="${escapeHtml(msg.text.trim())}" alt="GIF" class="mt-1 max-h-64 rounded-lg border border-discord-border object-contain bg-discord-rail" />`
+              : `<div class="text-sm ${textColorClass} break-words mt-0.5">${formatMessageText(msg.text)}</div>`)
+            : '');
 
         row.innerHTML = `
           <div class="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm shrink-0 cursor-pointer overflow-hidden ${STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online}" style="background:${authorObj?.color || msg.color || '#5865f2'}" data-profile-uid="${escapeHtml(msg.authorId)}">${avContent}</div>
@@ -1679,7 +1856,7 @@
           <div class="absolute right-2 -top-3 ${showActions ? 'flex' : 'hidden group-hover:flex'} items-center gap-1 bg-discord-rail border border-discord-border rounded-md shadow-lg px-1 py-0.5 z-10">
             <button type="button" data-reply="${msg.id}" class="px-1.5 py-0.5 rounded hover:bg-discord-hover text-[11px] text-discord-muted hover:text-white">Reply</button>
             <button type="button" data-add-rx="${msg.id}" class="px-1.5 py-0.5 rounded hover:bg-discord-hover text-[11px] text-discord-muted hover:text-white">+👍</button>
-            ${isOwn ? `<button type="button" data-edit="${msg.id}" class="px-1.5 py-0.5 rounded hover:bg-discord-hover text-[11px] text-discord-muted hover:text-white">Edit</button>` : ''}
+            ${canEdit ? `<button type="button" data-edit="${msg.id}" class="px-1.5 py-0.5 rounded hover:bg-discord-hover text-[11px] text-discord-muted hover:text-white">Edit</button>` : ''}
             ${canDelete ? `<button type="button" data-delete="${msg.id}" class="px-1.5 py-0.5 rounded hover:bg-discord-red text-[11px] text-red-300 hover:text-white">Delete</button>` : ''}
           </div>`;
 
@@ -1693,6 +1870,9 @@
           if (!inv || !state.user) return;
           let srv = state.servers.find(s => s.id === inv.id);
           if (!srv) {
+            if (isGuestUser() && getUserServers().length >= 10) {
+              return showToast('Guests can join at most 10 servers.');
+            }
             srv = {
               id: inv.id,
               name: inv.name,
@@ -1707,6 +1887,9 @@
             state.servers.push(srv);
             showToast(`Joined "${srv.name}"!`);
           } else if (!isUserInServer(srv)) {
+            if (isGuestUser() && getUserServers().length >= 10) {
+              return showToast('Guests can join at most 10 servers.');
+            }
             ensureUserInServer(srv);
             showToast(`Joined "${srv.name}"!`);
           }
@@ -1756,11 +1939,14 @@
 
     async function toggleReaction(msgId, emoji) {
       if (!state.user) return;
+      if (isGuestUser()) return showToast('Guests cannot react to messages.');
       const msg = state.messages.find(m => m.id === msgId);
       if (!msg) return;
+      recordEmojiUsage(emoji);
       msg.reactions[emoji] = msg.reactions[emoji] || [];
       const idx = msg.reactions[emoji].indexOf(state.user.uid);
       if (idx >= 0) msg.reactions[emoji].splice(idx, 1); else msg.reactions[emoji].push(state.user.uid);
+      if (!msg.reactions[emoji].length) delete msg.reactions[emoji];
       savePersistedState();
       renderMessages();
       await syncMessageToSupabase(msg);
@@ -1851,6 +2037,9 @@
       if (!state.user || !toUid || toUid === state.user.uid || isBlocked(toUid)) return;
       state.friends[state.user.uid] = state.friends[state.user.uid] || [];
       if (state.friends[state.user.uid].includes(toUid)) return showToast('Already friends.');
+      if (isGuestUser() && state.friends[state.user.uid].length >= 24) {
+        return showToast('Guests can have at most 24 friends.');
+      }
       const exists = (state.friendRequests || []).some(
         r => r.status === 'pending' && ((r.fromUid === state.user.uid && r.toUid === toUid) || (r.fromUid === toUid && r.toUid === state.user.uid))
       );
@@ -1866,6 +2055,9 @@
     async function acceptFriendRequest(reqId) {
       const req = (state.friendRequests || []).find(r => r.id === reqId);
       if (!req || !state.user) return;
+      if (isGuestUser() && (state.friends[state.user.uid] || []).length >= 24) {
+        return showToast('Guests can have at most 24 friends.');
+      }
       req.status = 'accepted';
       state.friends[req.fromUid] = Array.from(new Set([...(state.friends[req.fromUid] || []), req.toUid]));
       state.friends[req.toUid] = Array.from(new Set([...(state.friends[req.toUid] || []), req.fromUid]));
@@ -2082,7 +2274,7 @@
     function openSelfProfileModal() {
       if (!state.user) return;
       const label = getUserLabel(state.user);
-      const status = state.user.status || 'online';
+      const status = getEffectiveStatus(state.user);
       document.getElementById('self-modal-banner').style.background = state.user.color;
       const av = document.getElementById('self-modal-avatar');
       av.className = `w-16 h-16 rounded-full border-4 border-discord-chat flex items-center justify-center font-bold text-xl text-white overflow-hidden ${STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online}`;
@@ -2093,6 +2285,7 @@
     }
 
     function openEditModal(msgId) {
+      if (isGuestUser()) return showToast('Guests cannot edit messages.');
       const msg = state.messages.find(m => m.id === msgId);
       if (!msg) return;
       state.editingMsgId = msgId;
@@ -2292,7 +2485,17 @@
     function generateUniqueUserId() {
       return 'usr_' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
     }
-    function pruneExpiredAttachments() { return 0; }
+    function pruneExpiredAttachments() {
+      let removed = 0;
+      const now = Date.now();
+      for (const m of state.messages) {
+        if (!Array.isArray(m.attachments) || !m.attachments.length) continue;
+        const before = m.attachments.length;
+        m.attachments = m.attachments.filter(a => (now - (a.uploadedAt || m.createdAt || now)) < ATTACHMENT_TTL_MS);
+        removed += before - m.attachments.length;
+      }
+      return removed;
+    }
     function maybeShowStorageAlert() {}
 
     const _openModal = openModal;
@@ -2414,11 +2617,12 @@
     document.querySelectorAll('[data-status]').forEach(btn => {
       btn.onclick = async () => {
         if (!state.user) return;
+        if (isGuestUser()) return showToast('Guests cannot change their status.');
         state.user.status = btn.dataset.status;
         const idx = state.users.findIndex(u => u.uid === state.user.uid);
         if (idx >= 0) state.users[idx].status = state.user.status;
         savePersistedState();
-        await syncProfileToSupabase(state.user);
+        await syncProfileToSupabase({ ...state.user, status: getEffectiveStatus(state.user) });
         renderAll();
         openSelfProfileModal();
         showToast(`Status set to ${state.user.status}`);
@@ -2427,10 +2631,15 @@
 
     document.getElementById('open-user-settings-btn').onclick = () => {
       if (!state.user) return;
+      if (isGuestUser()) return showToast('Guests cannot personalize their account.');
       closeModal('self-profile-modal');
       draftPfpDataUrl = state.user.avatarUrl || null;
       document.getElementById('settings-display-name').value = getUserLabel(state.user);
       document.getElementById('settings-username-locked').value = `@${state.user.username}`;
+      document.getElementById('settings-profile-color').value = state.user.color || '#5865f2';
+      document.getElementById('settings-voice-gain').value = String(userPrefs.voiceGain ?? 1);
+      document.getElementById('settings-noise-suppression').checked = !!userPrefs.noiseSuppression;
+      document.getElementById('settings-echo-cancellation').checked = !!userPrefs.echoCancellation;
       const prev = document.getElementById('settings-pfp-preview');
       renderAvatarContent(prev, { ...state.user, avatarUrl: draftPfpDataUrl }, getUserLabel(state.user));
       openModal('user-settings-modal');
@@ -2461,18 +2670,136 @@
 
     document.getElementById('user-settings-form').onsubmit = async e => {
       e.preventDefault();
-      if (!state.user) return;
+      if (!state.user || isGuestUser()) return;
       const newName = document.getElementById('settings-display-name').value.trim().slice(0, 32);
       if (!newName) return;
+      const newColor = document.getElementById('settings-profile-color').value || state.user.color || '#5865f2';
+      userPrefs.voiceGain = Number(document.getElementById('settings-voice-gain').value || 1);
+      userPrefs.noiseSuppression = document.getElementById('settings-noise-suppression').checked;
+      userPrefs.echoCancellation = document.getElementById('settings-echo-cancellation').checked;
+      localStorage.setItem('coolcord_user_prefs_v1', JSON.stringify(userPrefs));
+
       state.user.displayName = newName;
+      state.user.color = newColor;
       state.user.avatarUrl = draftPfpDataUrl;
       const idx = state.users.findIndex(u => u.uid === state.user.uid);
-      if (idx >= 0) { state.users[idx].displayName = newName; state.users[idx].avatarUrl = draftPfpDataUrl; }
+      if (idx >= 0) {
+        state.users[idx].displayName = newName;
+        state.users[idx].color = newColor;
+        state.users[idx].avatarUrl = draftPfpDataUrl;
+      }
       savePersistedState();
       await syncProfileToSupabase(state.user);
       closeModal('user-settings-modal');
       renderAll();
       showToast('Profile settings saved.');
+    };
+
+    document.getElementById('guest-continue-btn').onclick = async () => {
+      const label = `Guest${guestCounter++}`;
+      const uid = 'guest_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      const guestUser = {
+        uid,
+        displayName: label,
+        username: label.toLowerCase(),
+        usernameLower: label.toLowerCase(),
+        color: '#949ba4',
+        roles: [],
+        status: 'invisible',
+        isGuest: true,
+        guestExpiresAt: Date.now() + (83 * 24 * 60 * 60 * 1000)
+      };
+      state.users.push(guestUser);
+      state.user = guestUser;
+      state.activeServerId = state.servers[0]?.id || null;
+      closeModal('auth-modal');
+      savePersistedState();
+      await syncProfileToSupabase(guestUser);
+      renderAll();
+      showToast(`Signed in as ${label}`);
+    };
+
+    document.getElementById('emoji-rack-btn').onclick = () => {
+      if (isGuestUser()) return showToast('Guests cannot react to messages.');
+      document.getElementById('gif-search-popup').classList.add('hidden');
+      renderEmojiRack(emoji => {
+        const inp = document.getElementById('message-input');
+        inp.value = `${inp.value}${emoji}`;
+        inp.focus();
+      });
+    };
+
+    document.getElementById('gif-search-btn').onclick = () => {
+      document.getElementById('emoji-rack-popup').classList.add('hidden');
+      renderGifPopup();
+    };
+
+    document.getElementById('open-dev-menu-btn').onclick = () => {
+      if (!isVerifiedOwnerSync(state.user)) return;
+      document.getElementById('dev-app-title').value = appDevConfig.appTitle;
+      document.getElementById('dev-accent-color').value = appDevConfig.accentColor;
+      openModal('dev-menu-modal');
+    };
+
+    document.getElementById('dev-save-config-btn').onclick = async () => {
+      if (!isVerifiedOwnerSync(state.user)) return;
+      appDevConfig.appTitle = document.getElementById('dev-app-title').value.trim() || appDevConfig.appTitle;
+      appDevConfig.accentColor = document.getElementById('dev-accent-color').value || '#5865f2';
+      document.title = appDevConfig.appTitle;
+      localStorage.setItem('coolcord_dev_config_v1', JSON.stringify(appDevConfig));
+      await upsertWithSchemaFallback('app_config', { key: 'dev_config', value: JSON.stringify(appDevConfig) }, 'key');
+      closeModal('dev-menu-modal');
+      showToast('App config saved and pushed.');
+    };
+
+    document.getElementById('dev-suspend-btn').onclick = async () => {
+      const uid = document.getElementById('dev-target-uid').value.trim();
+      const hours = Math.max(1, Number(document.getElementById('dev-suspend-hours').value || 24));
+      if (!uid) return;
+      appDevConfig.suspensions[uid] = Date.now() + hours * 3600 * 1000;
+      localStorage.setItem('coolcord_dev_config_v1', JSON.stringify(appDevConfig));
+      await upsertWithSchemaFallback('app_config', { key: 'dev_config', value: JSON.stringify(appDevConfig) }, 'key');
+      showToast(`Suspended ${uid} for ${hours}h.`);
+    };
+
+    document.getElementById('dev-delete-user-btn').onclick = async () => {
+      const uid = document.getElementById('dev-target-uid').value.trim();
+      if (!uid) return;
+      state.users = state.users.filter(u => u.uid !== uid);
+      await sbFetch(`profiles?uid=eq.${encodeURIComponent(uid)}`, { method: 'DELETE' });
+      savePersistedState();
+      renderMembers();
+      showToast(`Deleted user ${uid}.`);
+    };
+
+    document.getElementById('dev-send-global-btn').onclick = async () => {
+      const text = document.getElementById('dev-global-msg-input').value.trim();
+      if (!text || !state.user) return;
+      const now = Date.now();
+      const msg = {
+        id: 'm-' + now + '-global',
+        scope: getCurrentScope(),
+        authorId: state.user.uid,
+        author: getUserLabel(state.user),
+        color: state.user.color,
+        createdAt: now,
+        time: new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        text: `[GLOBAL] ${text}`,
+        replyTo: null,
+        attachments: [],
+        reactions: {}
+      };
+      state.messages.push(msg);
+      document.getElementById('dev-global-msg-input').value = '';
+      renderMessages();
+      await syncMessageToSupabase(msg);
+    };
+
+    document.getElementById('dev-purge-att-btn').onclick = () => {
+      const removed = pruneExpiredAttachments();
+      savePersistedState();
+      renderMessages();
+      showToast(removed ? `Purged ${removed} expired attachment(s).` : 'No attachments over 90 days found.');
     };
 
     function renderServerIconPreview(srv, iconOverride) {
@@ -2654,10 +2981,14 @@
       openModal('auth-modal');
     };
     document.getElementById('home-btn').onclick = () => { state.activeServerId = null; setMobileChannelsDrawer(false); savePersistedState(); renderAll(); };
-    document.getElementById('add-server-btn').onclick = () => openModal('server-modal');
+    document.getElementById('add-server-btn').onclick = () => {
+      if (isGuestUser()) return showToast('Guests cannot create servers.');
+      openModal('server-modal');
+    };
 
     document.getElementById('create-server-form').onsubmit = e => {
       e.preventDefault();
+      if (isGuestUser()) return showToast('Guests cannot create servers.');
       const name = document.getElementById('new-server-name').value.trim();
       if (!name || !state.user) return;
       const srv = { id: 'srv-' + Date.now(), name, iconUrl: null, ownerId: state.user.uid, memberIds: [state.user.uid], roles: [], channels: [{ id: 'ch-' + Date.now(), name: 'general', type: 'text', topic: '' }] };
@@ -2693,7 +3024,8 @@
       });
     }
 
-    document.getElementById('sidebar-header').onclick = () => {
+    document.getElementById('sidebar-header').onclick = e => {
+      if (e.target.closest('#open-dev-menu-btn')) return;
       const srv = getActiveServer();
       if (!srv) return;
       const canManage = srv.ownerId === state.user?.uid || isVerifiedOwnerSync(state.user);
@@ -2767,6 +3099,15 @@
     document.getElementById('attach-btn').onclick = () => document.getElementById('file-input').click();
     document.getElementById('file-input').onchange = async e => {
       const added = await readFilesWithLimit(e.target.files);
+      if (isGuestUser()) {
+        const dayKey = new Date().toISOString().slice(0, 10);
+        const used = Number(localStorage.getItem(`coolcord_guest_att_${state.user.uid}_${dayKey}`) || 0);
+        if (used + added.length > 10) {
+          e.target.value = '';
+          return showToast('Guests can send at most 10 attachments per day.');
+        }
+        localStorage.setItem(`coolcord_guest_att_${state.user.uid}_${dayKey}`, String(used + added.length));
+      }
       state.pendingAttachments.push(...added); e.target.value = ''; renderPendingAttachments();
     };
 
@@ -2776,8 +3117,11 @@
       e.preventDefault();
       if (!state.user) return;
       const input = document.getElementById('message-input');
-      const text = input.value.trim();
+      let text = input.value.trim();
       if (!text && !state.pendingAttachments.length) return;
+      if (isGuestUser()) {
+        text = text.replace(/@([A-Za-z0-9_.-]+)/g, '$1');
+      }
       const now = Date.now();
       const msg = { id: 'm-' + now + '-' + Math.random().toString(36).slice(2, 6), scope: getCurrentScope(), authorId: state.user.uid, author: getUserLabel(state.user), color: state.user.color, createdAt: now, time: new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), text, replyTo: state.replyTo, attachments: [...state.pendingAttachments], reactions: {} };
       state.messages.push(msg);
@@ -2791,6 +3135,7 @@
     };
 
     document.getElementById('message-input').addEventListener('input', e => {
+      if (isGuestUser()) return document.getElementById('mention-popup').classList.add('hidden');
       const val = e.target.value; const popup = document.getElementById('mention-popup');
       const match = val.match(/(?:^|\s)@([A-Za-z0-9_.-]*)$/);
       if (!match) return popup.classList.add('hidden');
@@ -2814,6 +3159,7 @@
     };
 
     document.getElementById('save-edit-btn').onclick = async () => {
+      if (isGuestUser()) return showToast('Guests cannot edit messages.');
       const msg = state.messages.find(m => m.id === state.editingMsgId);
       if (!msg) return;
       msg.text = document.getElementById('edit-text').value.trim();
@@ -2825,6 +3171,7 @@
     };
 
     document.getElementById('mute-btn').onclick = () => {
+      if (isGuestUser()) return showToast('Guests cannot use the microphone.');
       state.voice.muted = !state.voice.muted;
       if (state.voice.stream) state.voice.stream.getAudioTracks().forEach(t => (t.enabled = !state.voice.muted));
       document.getElementById('mute-btn').classList.toggle('bg-discord-red', state.voice.muted);
@@ -2848,21 +3195,47 @@
     document.getElementById('drawer-backdrop').onclick = () => { setMobileChannelsDrawer(false); setMemberSidebar(false); };
 
     document.querySelectorAll('[data-close-modal]').forEach(btn => btn.onclick = () => closeModal(btn.dataset.closeModal));
-    ['server-modal', 'settings-modal', 'profile-modal', 'self-profile-modal', 'user-settings-modal', 'edit-modal', 'storage-alert-modal', 'confirm-modal', 'invite-server-modal'].forEach(id => {
+    ['server-modal', 'settings-modal', 'profile-modal', 'self-profile-modal', 'user-settings-modal', 'dev-menu-modal', 'edit-modal', 'storage-alert-modal', 'confirm-modal', 'invite-server-modal'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.addEventListener('click', e => { if (e.target === el) closeModal(id); });
     });
 
+    document.addEventListener('visibilitychange', () => {
+      if (state.user && !isGuestUser()) {
+        syncProfileToSupabase({ ...state.user, status: getEffectiveStatus() });
+      }
+      if (document.hidden) stopDefaultRingtone();
+      renderSelfFooter();
+    });
+
+    window.addEventListener('pagehide', () => {
+      if (state.voice.connectedChannelId) leaveVoiceChannel(true);
+    });
+    window.addEventListener('beforeunload', () => {
+      if (state.voice.connectedChannelId) leaveVoiceChannel(true);
+    });
+
     window.addEventListener('keydown', e => {
       if (e.key === 'Escape') {
-        ['server-modal', 'settings-modal', 'profile-modal', 'self-profile-modal', 'user-settings-modal', 'edit-modal', 'storage-alert-modal', 'confirm-modal', 'invite-server-modal'].forEach(closeModal);
+        ['server-modal', 'settings-modal', 'profile-modal', 'self-profile-modal', 'user-settings-modal', 'dev-menu-modal', 'edit-modal', 'storage-alert-modal', 'confirm-modal', 'invite-server-modal'].forEach(closeModal);
         hideContextMenu(); setMobileChannelsDrawer(false); setMemberSidebar(false);
         document.getElementById('mention-popup').classList.add('hidden');
+        document.getElementById('emoji-rack-popup').classList.add('hidden');
+        document.getElementById('gif-search-popup').classList.add('hidden');
       }
     });
 
     (async function boot() {
       try {
+        try {
+          const prefs = JSON.parse(localStorage.getItem('coolcord_user_prefs_v1') || 'null');
+          if (prefs && typeof prefs === 'object') userPrefs = { ...userPrefs, ...prefs };
+          const devCfg = JSON.parse(localStorage.getItem('coolcord_dev_config_v1') || 'null');
+          if (devCfg && typeof devCfg === 'object') {
+            appDevConfig = { ...appDevConfig, ...devCfg };
+            if (appDevConfig.appTitle) document.title = appDevConfig.appTitle;
+          }
+        } catch (_) {}
         _loadPersistedState(); _pruneExpiredAttachments(); _renderColorPicker();
         try { await _pullFromSupabase(); } catch (_) {}
         if (state.user) {
