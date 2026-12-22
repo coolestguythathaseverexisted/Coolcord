@@ -2157,6 +2157,60 @@
           isVerifiedOwner: !!p.is_verified_owner
         }));
       }
+
+      // Sync messages
+      const remoteMessages = await sbFetch('messages?select=*&order=created_at.asc&limit=500');
+      if (Array.isArray(remoteMessages)) {
+        const localById = new Map((state.messages || []).map(m => [m.id, m]));
+        for (const r of remoteMessages) {
+          const createdAt = r.created_at ? new Date(r.created_at).getTime() : Date.now();
+          const prev = localById.get(r.id);
+          localById.set(r.id, {
+            id: r.id,
+            scope: r.scope || 'srv-1:ch-general',
+            authorId: r.author_id,
+            author: r.author || r.author_name || 'User',
+            color: r.color || '#5865f2',
+            createdAt,
+            time: new Date(createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            text: r.text || '',
+            replyTo: r.reply_to || null,
+            attachments: Array.isArray(r.attachments) ? r.attachments : (prev?.attachments || []),
+            reactions: r.reactions && typeof r.reactions === 'object' ? r.reactions : {},
+            edited: !!r.edited,
+            syncFailed: false
+          });
+        }
+        state.messages = Array.from(localById.values()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      }
+
+      // Sync friend requests / friendships
+      const remoteFriends = await sbFetch('friend_links?select=*&limit=500');
+      if (Array.isArray(remoteFriends)) {
+        state.friendRequests = remoteFriends.map(r => ({
+          id: r.id,
+          fromUid: r.from_uid,
+          toUid: r.to_uid,
+          status: r.status || 'pending',
+          createdAt: r.updated_at ? new Date(r.updated_at).getTime() : Date.now()
+        }));
+        const map = {};
+        for (const r of state.friendRequests) {
+          if (r.status === 'accepted') {
+            map[r.fromUid] = Array.from(new Set([...(map[r.fromUid] || []), r.toUid]));
+            map[r.toUid] = Array.from(new Set([...(map[r.toUid] || []), r.fromUid]));
+          }
+        }
+        state.friends = map;
+      }
+
+      // Sync live voice presence
+      const remoteVoice = await sbFetch('voice_presence?select=*&limit=100');
+      if (Array.isArray(remoteVoice)) {
+        state.voicePresence = remoteVoice;
+      }
+
+      savePersistedState();
       return { ok: true };
     }
     async function hashPassword(password, saltHex, iterations = 250000) {
