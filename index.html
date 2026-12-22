@@ -560,250 +560,43 @@
 
     async function syncProfileToSupabase(u) {
       if (!u || !u.uid) return;
-      await sbFetch('profiles?on_conflict=uid', {
-        method: 'POST',
-        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-        body: JSON.stringify({
-          uid: u.uid,
-          display_name: u.displayName || u.username,
-          username: u.username,
-          username_lower: u.usernameLower,
-          color: u.color || '#5865f2',
-          roles: u.roles || ['Member'],
-          password_salt: u.passwordSalt || '',
-          password_hash: u.passwordHash || '',
-          iterations: u.iterations || 250000,
-          status: u.status || 'online',
-          avatar_url: u.avatarUrl || null
-        })
-      });
-    }
-
-    async function syncMessageToSupabase(msg) {
-      if (!msg || !msg.id) return;
-      const basePayload = {
-        id: msg.id,
-        scope: msg.scope,
-        author_id: msg.authorId,
-        author_name: msg.author || 'User',
-        author: msg.author || 'User',
-        color: msg.color || '#5865f2',
-        text: msg.text || '',
-        reply_to: msg.replyTo || null,
-        reactions: msg.reactions || {},
-        edited: !!msg.edited,
-        created_at: new Date(msg.createdAt || Date.now()).toISOString()
-      };
-      const payloadWithAttachments = {
-        ...basePayload,
-        attachments: (msg.attachments || []).map(a => ({
-          name: a.name,
-          mime: a.mime,
-          url: a.url && !a.url.startsWith('blob:') ? a.url : null,
-          bucketPath: a.bucketPath || null,
-          textContent: a.textContent || null,
-          uploadedAt: a.uploadedAt || msg.createdAt || Date.now()
-        }))
+      let payload = {
+        uid: u.uid,
+        display_name: u.displayName || u.username,
+        username_lower: (u.usernameLower || u.username || '').toLowerCase(),
+        color: u.color || '#5865f2',
+        roles: u.roles || ['Member'],
+        password_salt: u.passwordSalt || '',
+        password_hash: u.passwordHash || '',
+        iterations: u.iterations || 250000,
+        status: u.status || 'online',
+        avatar_url: u.avatarUrl || null
       };
 
-      const sendPayload = body => fetch(`${SUPABASE_URL}/rest/v1/messages?on_conflict=id`, {
+      const sendPayload = body => fetch(`${SUPABASE_URL}/rest/v1/profiles?on_conflict=uid`, {
         method: 'POST',
         headers: sbHeaders({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
         body: JSON.stringify(body)
       }).catch(() => null);
 
-      let payload = { ...payloadWithAttachments };
       let res = await sendPayload(payload);
       let errText = res && !res.ok ? await res.text().catch(() => '') : '';
 
-      // Retry without any column PostgREST reports as missing (PGRST204),
-      // and populate author_name/author if Postgres reports 23502 NOT NULL.
-      for (let attempt = 0; attempt < 8 && res && res.status === 400; attempt++) {
-        if (errText.includes('PGRST204')) {
-          const match = errText.match(/Could not find the '([^']+)' column/);
-          const missingCol = match?.[1];
-          if (!missingCol || !(missingCol in payload)) break;
-          const nextPayload = { ...payload };
-          delete nextPayload[missingCol];
-          payload = nextPayload;
-        } else if (errText.includes('23502')) {
-          const match = errText.match(/null value in column "([^"]+)"/);
-          const reqCol = match?.[1];
-          if (!reqCol || (reqCol in payload)) break;
-          payload = { ...payload, [reqCol]: reqCol.includes('author') ? (msg.author || 'User') : '' };
-        } else {
-          break;
-        }
+      // Automatically strip any column PostgREST reports as missing (PGRST204) and retry
+      for (let attempt = 0; attempt < 6 && res && res.status === 400; attempt++) {
+        if (!errText.includes('PGRST204')) break;
+        const match = errText.match(/Could not find the '([^']+)' column/);
+        const missingCol = match?.[1];
+        if (!missingCol || !(missingCol in payload)) break;
+        const nextPayload = { ...payload };
+        delete nextPayload[missingCol];
+        payload = nextPayload;
         res = await sendPayload(payload);
         errText = res && !res.ok ? await res.text().catch(() => '') : '';
       }
 
       if (!res || !res.ok) {
-        msg.syncFailed = true;
-        savePersistedState();
-        renderMessages();
-        showToast(`Message sync failed (${res?.status || 'err'}): ${errText.slice(0, 80)}`);
-        return;
-      }
-
-      msg.syncFailed = false;
-      savePersistedState();
-      renderMessages();
-    }
-
-    async function deleteMessageFromSupabase(msgId) {
-      await sbFetch(`messages?id=eq.${encodeURIComponent(msgId)}`, { method: 'DELETE' });
-    }
-
-    async function syncFriendLinkToSupabase(link) {
-      if (!link || !link.id) return;
-      await sbFetch('friend_links?on_conflict=id', {
-        method: 'POST',
-        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-        body: JSON.stringify({
-          id: link.id,
-          from_uid: link.fromUid,
-          to_uid: link.toUid,
-          status: link.status || 'pending',
-          updated_at: new Date().toISOString()
-        })
-      });
-    }
-
-    async function deleteFriendLinkFromSupabase(linkId) {
-      if (!linkId) return;
-      await sbFetch(`friend_links?id=eq.${encodeURIComponent(linkId)}`, { method: 'DELETE' });
-    }
-
-    async function syncVoicePresenceToSupabase(channelId, speaking, muted) {
-      if (!state.user?.uid) return;
-      if (!channelId) {
-        await sbFetch(`voice_presence?uid=eq.${encodeURIComponent(state.user.uid)}`, { method: 'DELETE' });
-        return;
-      }
-      await sbFetch('voice_presence?on_conflict=uid', {
-        method: 'POST',
-        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-        body: JSON.stringify({
-          uid: state.user.uid,
-          channel_id: channelId,
-          speaking: !!speaking,
-          muted: !!muted,
-          updated_at: new Date().toISOString()
-        })
-      });
-    }
-
-    function ensureRemoteAudioHost() {
-      if (remoteAudioHost) return remoteAudioHost;
-      remoteAudioHost = document.createElement('div');
-      remoteAudioHost.id = 'rtc-audio-host';
-      remoteAudioHost.className = 'hidden';
-      document.body.appendChild(remoteAudioHost);
-      return remoteAudioHost;
-    }
-
-    async function sendVoiceSignal(toUid, channelId, kind, payload) {
-      if (!state.user?.uid || !toUid || !channelId) return;
-      await sbFetch('voice_signals', {
-        method: 'POST',
-        headers: { Prefer: 'return=minimal' },
-        body: JSON.stringify({
-          id: 'sig-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
-          from_uid: state.user.uid,
-          to_uid: toUid,
-          channel_id: channelId,
-          kind,
-          payload,
-          created_at: new Date().toISOString()
-        })
-      });
-    }
-
-    function createPeerConnection(peerUid, channelId) {
-      if (rtcPeers.has(peerUid)) return rtcPeers.get(peerUid);
-      const pc = new RTCPeerConnection(RTC_CONFIG);
-      if (state.voice.stream) {
-        state.voice.stream.getTracks().forEach(track => pc.addTrack(track, state.voice.stream));
-      }
-      pc.onicecandidate = e => {
-        if (e.candidate) {
-          sendVoiceSignal(peerUid, channelId, 'candidate', e.candidate.toJSON());
-        }
-      };
-      pc.ontrack = e => {
-        const host = ensureRemoteAudioHost();
-        let audio = host.querySelector(`audio[data-peer="${peerUid}"]`);
-        if (!audio) {
-          audio = document.createElement('audio');
-          audio.dataset.peer = peerUid;
-          audio.autoplay = true;
-          audio.playsInline = true;
-          host.appendChild(audio);
-        }
-        audio.srcObject = e.streams[0];
-        audio.play().catch(() => {});
-      };
-      rtcPeers.set(peerUid, pc);
-      return pc;
-    }
-
-    function closePeerConnections() {
-      rtcPeers.forEach(pc => {
-        try { pc.close(); } catch (_) {}
-      });
-      rtcPeers.clear();
-      if (remoteAudioHost) remoteAudioHost.innerHTML = '';
-    }
-
-    async function syncWebRtcMesh() {
-      const chId = state.voice.connectedChannelId;
-      if (!chId || !state.user?.uid) return;
-      const peers = (state.voicePresence || []).filter(p => p.channel_id === chId && p.uid !== state.user.uid);
-      const activeIds = new Set(peers.map(p => p.uid));
-
-      for (const [uid, pc] of rtcPeers.entries()) {
-        if (!activeIds.has(uid)) {
-          try { pc.close(); } catch (_) {}
-          rtcPeers.delete(uid);
-          remoteAudioHost?.querySelector(`audio[data-peer="${uid}"]`)?.remove();
-        }
-      }
-
-      for (const p of peers) {
-        if (rtcPeers.has(p.uid)) continue;
-        if (state.user.uid < p.uid) {
-          const pc = createPeerConnection(p.uid, chId);
-          const offer = await pc.createOffer({ offerToReceiveAudio: true });
-          await pc.setLocalDescription(offer);
-          await sendVoiceSignal(p.uid, chId, 'offer', offer);
-        }
-      }
-
-      const sinceIso = new Date(Date.now() - 45000).toISOString();
-      const signals = await sbFetch(
-        `voice_signals?to_uid=eq.${encodeURIComponent(state.user.uid)}&channel_id=eq.${encodeURIComponent(chId)}&created_at=gte.${encodeURIComponent(sinceIso)}&order=created_at.asc&limit=50`
-      );
-      if (!Array.isArray(signals)) return;
-
-      for (const sig of signals) {
-        if (!sig?.id || seenSignalIds.has(sig.id)) continue;
-        seenSignalIds.add(sig.id);
-        const pc = createPeerConnection(sig.from_uid, chId);
-        try {
-          if (sig.kind === 'offer') {
-            await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
-            const answer = await pc.createAnswer();
-            await pc.setLocalDescription(answer);
-            await sendVoiceSignal(sig.from_uid, chId, 'answer', answer);
-          } else if (sig.kind === 'answer') {
-            if (pc.signalingState === 'have-local-offer') {
-              await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
-            }
-          } else if (sig.kind === 'candidate' && sig.payload) {
-            await pc.addIceCandidate(new RTCIceCandidate(sig.payload)).catch(() => {});
-          }
-        } catch (_) {}
+        showToast(`Profile save failed (${res?.status || 'err'}): ${errText.slice(0, 90)}`);
       }
     }
 
