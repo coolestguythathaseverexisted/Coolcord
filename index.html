@@ -782,20 +782,20 @@
 
     async function sendVoiceSignal(toUid, channelId, kind, payload) {
       if (!state.user?.uid || !toUid) return;
-      const res = await sbFetch('voice_signals', {
-        method: 'POST',
-        headers: { Prefer: 'return=minimal' },
-        body: JSON.stringify({
-          id: `sig-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          from_uid: state.user.uid,
-          to_uid: toUid,
-          channel_id: channelId,
-          kind,
-          payload,
-          created_at: new Date().toISOString()
-        })
-      });
-      if (res?.__error) showToast(`Call signal failed (${res.status})`);
+      const row = {
+        id: `sig-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        from_uid: state.user.uid,
+        to_uid: toUid,
+        channel_id: channelId,
+        kind,
+        payload,
+        created_at: new Date().toISOString()
+      };
+      const res = await upsertWithSchemaFallback('voice_signals', row, 'id');
+      if (!res.ok) {
+        console.warn('Voice signal error:', res.error, row);
+        showToast(`Call signal failed (${res.error})`);
+      }
     }
 
     function closePeerConnections() {
@@ -811,7 +811,12 @@
 
     async function createPeerConnection(peerUid, channelId, isCaller) {
       if (peerConnections.has(peerUid)) return peerConnections.get(peerUid);
-      const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+      const pc = new RTCPeerConnection({
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' }
+        ]
+      });
       peerConnections.set(peerUid, pc);
 
       if (state.voice.stream) {
@@ -819,18 +824,26 @@
       }
 
       pc.ontrack = event => {
-        const stream = event.streams?.[0];
+        const stream = event.streams?.[0] || (event.track ? new MediaStream([event.track]) : null);
         if (!stream) return;
         let audio = remoteAudioEls.get(peerUid);
         if (!audio) {
           audio = document.createElement('audio');
           audio.autoplay = true;
           audio.playsInline = true;
+          audio.muted = false;
+          audio.volume = 1;
           document.body.appendChild(audio);
           remoteAudioEls.set(peerUid, audio);
         }
         audio.srcObject = stream;
-        audio.play().catch(() => {});
+        audio.play().catch(() => {
+          const resume = () => {
+            audio.play().catch(() => {});
+            document.removeEventListener('click', resume);
+          };
+          document.addEventListener('click', resume, { once: true });
+        });
       };
 
       pc.onicecandidate = event => {
