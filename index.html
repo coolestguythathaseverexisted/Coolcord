@@ -546,7 +546,8 @@
     const STORAGE_ALERT_KEY = 'discord_storage_alert_v1';
     const AVATAR_COLORS = ['#5865f2', '#23a55a', '#f0b232', '#da373c', '#eb459e', '#00a8fc'];
     const TEXT_EXTS = new Set(['txt', 'json', 'cs', 'js', 'ts', 'py', 'html', 'css', 'md', 'xml', 'yaml', 'yml', 'csv', 'log', 'sh', 'c', 'cpp', 'h', 'java']);
-
+    // Replace or prepend your own TURN credentials (e.g. Metered.ca / Cloudflare Calls) here if public relays fail.
+    const CUSTOM_ICE_SERVERS = [];
     const STATUS_RING_CLASSES = {
       online: 'ring-2 ring-discord-green',
       idle: 'ring-2 ring-amber-400',
@@ -889,6 +890,7 @@
       const pc = new RTCPeerConnection({
         iceCandidatePoolSize: 10,
         iceServers: [
+          ...CUSTOM_ICE_SERVERS,
           { urls: 'stun:stun.l.google.com:19302' },
           { urls: 'stun:stun1.l.google.com:19302' },
           { urls: 'stun:stun.cloudflare.com:3478' },
@@ -914,10 +916,8 @@
         ]
       });
       peerConnections.set(peerUid, pc);
-
-      if (state.voice.stream) {
-        state.voice.stream.getTracks().forEach(track => pc.addTrack(track, state.voice.stream));
-      }
+      let sawRelayCandidate = false;
+      let failedToastShown = false;
 
       pc.ontrack = event => {
         const stream = event.streams?.[0] || (event.track ? new MediaStream([event.track]) : null);
@@ -952,8 +952,11 @@
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === 'connected') {
           showToast('Voice connected!');
-        } else if (pc.connectionState === 'failed') {
-          showToast('Voice connection failed (NAT/TURN blocked).');
+        } else if (pc.connectionState === 'failed' && !failedToastShown) {
+          failedToastShown = true;
+          showToast(sawRelayCandidate
+            ? 'Voice connection failed (TURN relay unreachable).'
+            : 'Voice connection failed (no TURN relay candidate; add real TURN credentials).');
           cleanupPeerConnection(peerUid);
         }
       };
@@ -966,6 +969,7 @@
 
       pc.onicecandidate = event => {
         if (event.candidate) {
+          if (event.candidate.type === 'relay') sawRelayCandidate = true;
           sendVoiceSignal(peerUid, channelId, 'candidate', event.candidate.toJSON());
         }
       };
