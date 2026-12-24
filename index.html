@@ -5,15 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Coolcord — the coolest chat platform</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <script>
     tailwind.config = {
       darkMode: 'class',
       theme: {
         extend: {
-          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          fontFamily: { sans: ['system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'Helvetica', 'Arial', 'sans-serif'] },
           colors: {
             discord: {
               rail: '#1e1f22',
@@ -1429,9 +1426,33 @@
         btn.className = `relative w-12 h-12 rounded-2xl flex items-center justify-center font-bold text-sm transition-all shrink-0 overflow-visible ${active ? 'bg-discord-brand text-white ring-2 ring-white' : 'bg-discord-sidebar text-discord-muted hover:bg-discord-brand hover:text-white'}`;
         if (srv.iconUrl) btn.innerHTML = `<img src="${escapeHtml(srv.iconUrl)}" alt="" class="w-full h-full object-cover rounded-2xl" />`;
         else btn.textContent = srv.name.slice(0, 2).toUpperCase();
+
+        let unread = 0;
+        let pings = 0;
+        Object.entries(state.unreadByScope || {}).forEach(([sc, val]) => {
+          if (sc.startsWith(`${srv.id}:`)) {
+            unread += val?.count || 0;
+            pings += val?.pings || 0;
+          }
+        });
+        if (unread > 0) {
+          const b = document.createElement('span');
+          b.className = 'absolute -bottom-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-zinc-500 text-white text-[10px] font-bold flex items-center justify-center border-2 border-discord-rail';
+          b.textContent = unread > 99 ? '99+' : String(unread);
+          btn.appendChild(b);
+        }
+        if (pings > 0) {
+          const p = document.createElement('span');
+          p.className = 'absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-discord-red text-white text-[10px] font-bold flex items-center justify-center border-2 border-discord-rail';
+          p.textContent = pings > 99 ? '99+' : String(pings);
+          btn.appendChild(p);
+        }
+
         btn.onclick = () => {
           state.activeServerId = srv.id;
           state.activeChannelId = (srv.channels.find(c => c.type === 'text') || srv.channels[0])?.id || 'ch-general';
+          const sc = getCurrentScope();
+          if (state.unreadByScope?.[sc]) delete state.unreadByScope[sc];
           savePersistedState();
           renderAll();
         };
@@ -1441,11 +1462,32 @@
 
     async function sendFriendRequest(toUid) {
       if (!state.user || !toUid || toUid === state.user.uid || isBlocked(toUid)) return;
+      if (isGuestUser() && (state.friends[state.user.uid] || []).length >= 24) {
+        return showToast('Guests can have a maximum of 24 friends.');
+      }
       const req = { id: 'fr-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), fromUid: state.user.uid, toUid, status: 'pending', createdAt: Date.now() };
       state.friendRequests.push(req);
       savePersistedState(); renderSidebar(); renderSelfFooter();
       await syncFriendLinkToSupabase(req);
       showToast('Friend request sent.');
+    }
+
+    async function unfriendUser(targetUid) {
+      if (!state.user || !targetUid) return;
+      const myUid = state.user.uid;
+      state.friends[myUid] = (state.friends[myUid] || []).filter(id => id !== targetUid);
+      state.friends[targetUid] = (state.friends[targetUid] || []).filter(id => id !== myUid);
+      const linksToRemove = (state.friendRequests || []).filter(r =>
+        (r.fromUid === myUid && r.toUid === targetUid) || (r.fromUid === targetUid && r.toUid === myUid)
+      );
+      state.friendRequests = (state.friendRequests || []).filter(r =>
+        !((r.fromUid === myUid && r.toUid === targetUid) || (r.fromUid === targetUid && r.toUid === myUid))
+      );
+      savePersistedState(); renderSidebar(); renderSelfFooter();
+      for (const r of linksToRemove) {
+        await deleteFriendLinkFromSupabase(r.id);
+      }
+      showToast('Removed friend.');
     }
 
     async function acceptFriendRequest(reqId) {
@@ -1544,10 +1586,29 @@
             dmBtn.type = 'button';
             dmBtn.className = 'flex-1 text-left text-sm truncate';
             dmBtn.textContent = labelText;
-            dmBtn.onclick = () => { state.activeDmUid = u.uid; setMobileChannelsDrawer(false); savePersistedState(); renderAll(); };
+            dmBtn.onclick = () => {
+              state.activeDmUid = u.uid;
+              const sc = `dm:${[state.user.uid, u.uid].sort().join('_')}`;
+              if (state.unreadByScope?.[sc]) delete state.unreadByScope[sc];
+              setMobileChannelsDrawer(false); savePersistedState(); renderAll();
+            };
 
             row.appendChild(av);
             row.appendChild(dmBtn);
+            const dmScope = state.user ? `dm:${[state.user.uid, u.uid].sort().join('_')}` : '';
+            const dmBadgeData = state.unreadByScope?.[dmScope];
+            if (dmBadgeData?.count > 0) {
+              const b = document.createElement('span');
+              b.className = 'min-w-[18px] h-[18px] px-1 rounded-full bg-zinc-500 text-white text-[10px] font-bold flex items-center justify-center';
+              b.textContent = dmBadgeData.count > 99 ? '99+' : String(dmBadgeData.count);
+              row.appendChild(b);
+            }
+            if (dmBadgeData?.pings > 0) {
+              const p = document.createElement('span');
+              p.className = 'min-w-[18px] h-[18px] px-1 rounded-full bg-discord-red text-white text-[10px] font-bold flex items-center justify-center';
+              p.textContent = dmBadgeData.pings > 99 ? '99+' : String(dmBadgeData.pings);
+              row.appendChild(p);
+            }
             list.appendChild(row);
           });
         }
@@ -1595,7 +1656,11 @@
           av.className = `w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0 overflow-hidden ${speaking ? 'speaking-ring' : ''}`;
           renderAvatarContent(av, u, label);
           const txt = document.createElement('span');
-          txt.className = `truncate font-medium ${speaking ? 'text-emerald-300' : 'text-discord-text'}`;
+          txt.className = `truncate font-medium ${speaking ? '' : 'text-white/60'}`;
+          if (speaking) {
+            const lvl = u.uid === state.user?.uid ? (state.voice.loudness || 0.7) : 0.75;
+            txt.style.color = `hsl(142, 71%, ${Math.round(38 + lvl * 28)}%)`;
+          }
           txt.textContent = label;
           vcRow.appendChild(av);
           vcRow.appendChild(txt);
@@ -1986,7 +2051,15 @@
           ? `<div class="mt-1 rounded-lg bg-discord-rail border border-discord-border p-2.5 text-xs text-white flex items-center justify-between gap-2"><span>Invite: <b>${escapeHtml(invite.name)}</b></span><button type="button" data-join-invite="${escapeHtml(invite.id)}" class="px-2.5 py-1 rounded bg-discord-green text-white font-semibold shrink-0">Join</button></div>`
           : (isGifUrl(msg.text || '')
               ? `<img src="${escapeHtml(msg.text.trim())}" alt="GIF" class="mt-1 max-h-64 rounded-lg border border-discord-border" />`
-              : (msg.text ? `<div class="text-sm ${msg.syncFailed ? 'text-red-400' : 'text-discord-text'} break-words mt-0.5">${formatMessageText(msg.text)}</div>` : ''));
+              : (msg.text ? `<div class="text-sm ${msg.syncFailed ? 'text-red-400' : (msg.pending ? 'text-discord-muted' : 'text-discord-text')} break-words mt-0.5">${formatMessageText(msg.text)}</div>` : ''));
+
+        const reactionEntries = Object.entries(msg.reactions || {}).filter(([, uids]) => Array.isArray(uids) && uids.length > 0);
+        const reactionsHtml = reactionEntries.length
+          ? `<div class="mt-1.5 flex flex-wrap gap-1">${reactionEntries.map(([emoji, uids]) => {
+              const mine = state.user && uids.includes(state.user.uid);
+              return `<button type="button" data-toggle-react="${msg.id}" data-emoji="${escapeHtml(emoji)}" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs border ${mine ? 'bg-discord-brand/25 border-discord-brand text-white' : 'bg-discord-rail border-discord-border text-discord-muted hover:text-white'}">${escapeHtml(emoji)} <span>${uids.length}</span></button>`;
+            }).join('')}</div>`
+          : '';
 
         row.innerHTML = `
           <div class="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm shrink-0 cursor-pointer overflow-hidden ${STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online}" style="background:${authorObj?.color || msg.color || '#5865f2'}" data-profile-uid="${escapeHtml(msg.authorId)}">${avContent}</div>
@@ -1996,12 +2069,15 @@
               <button type="button" data-profile-uid="${escapeHtml(msg.authorId)}" class="font-semibold text-sm text-white hover:underline truncate max-w-[180px]">${escapeHtml(authorObj ? getUserLabel(authorObj) : msg.author)}</button>
               ${getCrownHtml(msg.authorId)}
               <span class="text-[11px] text-discord-muted shrink-0">${escapeHtml(msg.time)}</span>
+              ${msg.pending ? '<span class="text-[10px] text-discord-muted shrink-0">sending…</span>' : ''}
               ${msg.edited ? '<span class="text-[10px] text-discord-muted shrink-0">(edited)</span>' : ''}
             </div>
             ${bodyHtml}
             ${attsHtml ? `<div class="mt-2 flex flex-col gap-2">${attsHtml}</div>` : ''}
+            ${reactionsHtml}
           </div>
           <div class="absolute right-2 -top-3 hidden group-hover:flex items-center gap-1 bg-discord-rail border border-discord-border rounded-md shadow-lg px-1 py-0.5 z-10">
+            ${!isGuestUser(state.user) ? `<button type="button" data-react="${msg.id}" class="px-1.5 py-0.5 rounded hover:bg-discord-hover text-[11px] text-discord-muted hover:text-white" title="React">😀</button>` : ''}
             <button type="button" data-reply="${msg.id}" class="px-1.5 py-0.5 rounded hover:bg-discord-hover text-[11px] text-discord-muted hover:text-white">Reply</button>
             ${canEdit ? `<button type="button" data-edit="${msg.id}" class="px-1.5 py-0.5 rounded hover:bg-discord-hover text-[11px] text-discord-muted hover:text-white">Edit</button>` : ''}
             ${canDelete ? `<button type="button" data-delete="${msg.id}" class="px-1.5 py-0.5 rounded hover:bg-discord-red text-[11px] text-red-300 hover:text-white">Delete</button>` : ''}
@@ -2009,6 +2085,15 @@
         container.appendChild(row);
       });
 
+      container.querySelectorAll('[data-react]').forEach(btn => {
+        btn.onclick = e => {
+          e.stopPropagation();
+          renderEmojiRack(emoji => toggleReaction(btn.dataset.react, emoji));
+        };
+      });
+      container.querySelectorAll('[data-toggle-react]').forEach(btn => {
+        btn.onclick = () => toggleReaction(btn.dataset.toggleReact, btn.dataset.emoji);
+      });
       container.querySelectorAll('[data-jump-msg]').forEach(btn => {
         btn.onclick = () => {
           const target = document.getElementById(`msg-${btn.dataset.jumpMsg}`);
@@ -2023,6 +2108,9 @@
         btn.onclick = () => {
           const srv = state.servers.find(s => s.id === btn.dataset.joinInvite);
           if (!srv || !state.user) return showToast('Server not found.');
+          if (isGuestUser() && getUserServers().length >= 10) {
+            return showToast('Guests can join a maximum of 10 servers.');
+          }
           ensureUserInServer(srv, state.user.uid);
           state.activeServerId = srv.id;
           state.activeChannelId = (srv.channels.find(c => c.type === 'text') || srv.channels[0])?.id || 'ch-general';
@@ -2044,6 +2132,23 @@
         container.scrollTop = container.scrollHeight;
         lastScrolledScope = scope;
       }
+    }
+
+    async function toggleReaction(msgId, emoji) {
+      if (!state.user || isGuestUser()) return showToast('Guests cannot react to messages.');
+      const msg = state.messages.find(m => m.id === msgId);
+      if (!msg) return;
+      if (!msg.reactions || typeof msg.reactions !== 'object') msg.reactions = {};
+      const uid = state.user.uid;
+      const list = Array.isArray(msg.reactions[emoji]) ? [...msg.reactions[emoji]] : [];
+      const idx = list.indexOf(uid);
+      if (idx >= 0) list.splice(idx, 1);
+      else list.push(uid);
+      if (list.length === 0) delete msg.reactions[emoji];
+      else msg.reactions[emoji] = list;
+      savePersistedState();
+      renderMessages();
+      await syncMessageToSupabase(msg);
     }
 
     document.getElementById('messages-container').addEventListener('play', e => {
@@ -2206,12 +2311,28 @@
       if (!u) return;
       const label = getUserLabel(u);
       const status = getEffectiveStatus(u);
-      document.getElementById('profile-banner').style.background = u.color;
+      const susp = getSuspensionRecord(u.uid);
+      document.getElementById('profile-banner').style.background = susp ? '#da373c' : u.color;
       const av = document.getElementById('profile-avatar');
-      av.className = `w-14 h-14 rounded-full border-4 border-discord-chat flex items-center justify-center font-bold text-xl text-white overflow-hidden ${STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online}`;
+      av.className = `w-14 h-14 rounded-full border-4 border-discord-chat flex items-center justify-center font-bold text-xl text-white overflow-hidden ${susp ? 'ring-2 ring-discord-red' : (STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online)}`;
       renderAvatarContent(av, u, label);
-      document.getElementById('profile-name').innerHTML = `${escapeHtml(label)} ${getCrownHtml(u)}`;
+      document.getElementById('profile-name').innerHTML = `${escapeHtml(label)} ${getCrownHtml(u)} ${susp ? '<span class="px-1.5 py-0.5 rounded bg-discord-red/25 border border-red-500/50 text-red-300 text-[10px] font-bold uppercase tracking-wider">Suspended</span>' : ''}`;
       document.getElementById('profile-uid').textContent = `@${u.username}`;
+
+      const rolesEl = document.getElementById('profile-roles');
+      if (rolesEl) {
+        if (susp) {
+          const untilStr = new Date(susp.until).toLocaleString();
+          rolesEl.innerHTML = `<div class="w-full rounded-lg bg-discord-rail border border-red-500/40 p-2.5 text-xs space-y-1">
+            <div class="font-bold text-red-300 uppercase tracking-wider text-[10px]">Account Suspended</div>
+            <div class="text-discord-text">Until: <span class="text-amber-300 font-medium">${escapeHtml(untilStr)}</span></div>
+            <div class="text-discord-muted">Reason: ${escapeHtml(susp.reason || 'No reason provided.')}</div>
+          </div>`;
+        } else {
+          rolesEl.innerHTML = '';
+        }
+      }
+
       const actions = document.getElementById('profile-actions');
       actions.innerHTML = '';
       if (state.user && u.uid !== state.user.uid) {
@@ -2228,7 +2349,18 @@
         actions.appendChild(callBtn);
 
         const isFriend = (state.friends[state.user.uid] || []).includes(u.uid);
-        if (!isFriend && !isGuestUser()) {
+        if (isFriend) {
+          const unfBtn = document.createElement('button');
+          unfBtn.className = 'px-3 py-1.5 rounded bg-discord-red/25 hover:bg-discord-red text-red-200 hover:text-white text-xs font-semibold';
+          unfBtn.textContent = 'Unfriend';
+          unfBtn.onclick = () => {
+            openConfirmModal('Unfriend', `Remove ${label} from your friends?`, 'Unfriend', () => {
+              unfriendUser(u.uid);
+              closeModal('profile-modal');
+            });
+          };
+          actions.appendChild(unfBtn);
+        } else if (!isGuestUser()) {
           const addBtn = document.createElement('button');
           addBtn.className = 'px-3 py-1.5 rounded bg-discord-sidebar text-white text-xs font-semibold';
           addBtn.textContent = 'Add Friend';
@@ -2378,6 +2510,8 @@
       const remoteMessages = await sbFetch('messages?select=*&order=created_at.asc&limit=500');
       if (Array.isArray(remoteMessages)) {
         const remoteIds = new Set(remoteMessages.map(r => r.id));
+        const existingIds = new Set((state.messages || []).map(m => m.id));
+        const currentScope = getCurrentScope();
         const byId = new Map((state.messages || []).filter(m => m.syncFailed || remoteIds.has(m.id)).map(m => [m.id, m]));
         for (const r of remoteMessages) {
           const createdAt = r.created_at ? new Date(r.created_at).getTime() : Date.now();
@@ -2391,13 +2525,21 @@
             const cleanUrl = (a?.url && !String(a.url).startsWith('blob:')) ? a.url : (derivedUrl || a?.dataUrl || localAtt?.dataUrl || null);
             return { ...a, url: cleanUrl, dataUrl: a?.dataUrl || localAtt?.dataUrl || null };
           }) : (existing?.attachments || []);
-          byId.set(r.id, {
+          const msgObj = {
             id: r.id, scope: r.scope || 'srv-1:ch-general', authorId: r.author_id, author: r.author || 'User',
             color: r.color || '#5865f2', createdAt, time: new Date(createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
             text: r.text || '', replyTo: r.reply_to || null, attachments: mergedAtts,
             reactions: r.reactions && typeof r.reactions === 'object' ? r.reactions : {},
-            edited: !!r.edited, syncFailed: false
-          });
+            edited: !!r.edited, syncFailed: false, pending: false
+          };
+          if (!existingIds.has(r.id) && lastKnownMsgCount > 0 && state.user && r.author_id !== state.user.uid && msgObj.scope !== currentScope) {
+            if (!state.unreadByScope) state.unreadByScope = {};
+            const entry = state.unreadByScope[msgObj.scope] || { count: 0, pings: 0 };
+            entry.count += 1;
+            if (isMessageHighlightedForMe(msgObj)) entry.pings += 1;
+            state.unreadByScope[msgObj.scope] = entry;
+          }
+          byId.set(r.id, msgObj);
         }
         state.messages = Array.from(byId.values()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
         lastKnownMsgCount = state.messages.length;
@@ -2795,6 +2937,16 @@
     document.getElementById('file-input').onchange = async e => {
       const files = e.target.files;
       if (!files?.length) return;
+      if (isGuestUser()) {
+        const today = new Date().toISOString().slice(0, 10);
+        const key = 'coolcord_guest_att_' + today;
+        const sentToday = Number(localStorage.getItem(key) || 0);
+        if (sentToday + files.length > 10) {
+          e.target.value = '';
+          return showToast(`Guests can send max 10 attachments/day (${10 - sentToday} left).`);
+        }
+        localStorage.setItem(key, String(sentToday + files.length));
+      }
       state.pendingAttachments.push(...await readFilesWithLimit(files));
       e.target.value = '';
       renderPendingAttachments();
@@ -2813,7 +2965,7 @@
         id: 'm-' + now + '-' + Math.random().toString(36).slice(2, 6),
         scope, authorId: state.user.uid, author: getUserLabel(state.user), color: state.user.color || '#5865f2',
         createdAt: now, time: new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        text, replyTo: state.replyTo || null, attachments, reactions: {}, edited: false, syncFailed: false
+        text, replyTo: state.replyTo || null, attachments, reactions: {}, edited: false, syncFailed: false, pending: true
       };
       state.messages.push(msg);
       input.value = '';
@@ -2822,8 +2974,9 @@
       document.getElementById('reply-banner').classList.add('hidden');
       renderPendingAttachments();
       savePersistedState(); renderMessages(true);
-      await syncMessageToSupabase(msg).catch(() => {});
-      if (msg.syncFailed) renderMessages();
+      await syncMessageToSupabase(msg).catch(() => { msg.syncFailed = true; });
+      msg.pending = false;
+      savePersistedState(); renderMessages();
     };
     document.getElementById('stop-player-btn').onclick = () => {
       document.getElementById('player-media-host').innerHTML = '';
@@ -2930,9 +3083,17 @@
           await pullFromSupabase();
           if (enforceSuspensionKick()) return;
           await syncWebRtcMesh();
-          renderSelfFooter(); renderMembers(); renderMessages(); renderSidebar(); renderVoiceStageTab();
+          renderSelfFooter(); renderServers(); renderMembers(); renderMessages(); renderSidebar(); renderVoiceStageTab();
         } catch (_) {}
       }, 2500);
+
+      const handlePageLeave = () => {
+        if (state.voice.connectedChannelId || state.dmCall.phase !== 'idle') {
+          leaveVoiceChannel(true);
+        }
+      };
+      window.addEventListener('beforeunload', handlePageLeave);
+      window.addEventListener('pagehide', handlePageLeave);
     })();
   </script>
 </body>
