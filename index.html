@@ -79,7 +79,7 @@
         <p id="suspension-reason-line" class="text-discord-muted leading-relaxed"></p>
         <p id="suspension-countdown-line" class="text-amber-300 font-medium leading-relaxed"></p>
         <div class="pt-2 border-t border-discord-border flex justify-end">
-          <button type="button" id="suspension-back-btn" class="px-4 py-2 rounded-lg bg-discord-sidebar hover:bg-discord-hover text-xs font-semibold text-white">
+          <button type="button" id="suspension-back-btn" class="hidden px-4 py-2 rounded-lg bg-discord-sidebar hover:bg-discord-hover text-xs font-semibold text-white">
             Back to Log In
           </button>
         </div>
@@ -634,6 +634,7 @@
       accentColor: '#5865f2',
       ringtoneHz: 587,
       suspensions: {},
+      deviceSuspensionLock: null,
       seenAlertIds: []
     };
 
@@ -658,6 +659,7 @@
     let voiceStageOpen = false;
     let voiceStageExplicitlyOpened = false;
     let lastKnownMsgCount = 0;
+    let lastScrolledScope = null;
     let gifObserver = null;
     let suspensionCountdownTimer = null;
     let activeSuspensionLock = null;
@@ -724,7 +726,11 @@
     }
     function applyThemeOverrides() {
       const accent = userPrefs.accentColor || '#5865f2';
-      document.querySelectorAll('.bg-discord-brand').forEach(el => { el.style.backgroundColor = accent; });
+      document.documentElement.style.setProperty('--discord-brand', accent);
+      document.querySelectorAll('.bg-discord-brand').forEach(el => {
+        if (el.id === 'tab-register' || el.id === 'tab-login') return;
+        el.style.backgroundColor = accent;
+      });
     }
     function recordEmojiUsage(emoji) {
       userPrefs.emojiUsage[emoji] = (userPrefs.emojiUsage[emoji] || 0) + 1;
@@ -1012,6 +1018,8 @@
     }
     function stopSuspensionScreen() {
       activeSuspensionLock = null;
+      userPrefs.deviceSuspensionLock = null;
+      savePrefs();
       if (suspensionCountdownTimer) { clearInterval(suspensionCountdownTimer); suspensionCountdownTimer = null; }
       document.getElementById('suspension-screen')?.classList.add('hidden');
       document.getElementById('auth-form')?.classList.remove('hidden');
@@ -1024,6 +1032,8 @@
         return;
       }
       activeSuspensionLock = rec;
+      userPrefs.deviceSuspensionLock = rec;
+      savePrefs();
       document.getElementById('auth-form')?.classList.add('hidden');
       document.querySelector('#auth-modal .grid')?.classList.add('hidden');
       document.getElementById('auth-subtitle')?.classList.add('hidden');
@@ -1051,6 +1061,15 @@
       openModal('auth-modal');
     }
     function enforceSuspensionKick() {
+      if (userPrefs.deviceSuspensionLock && userPrefs.deviceSuspensionLock.until > Date.now()) {
+        if (state.user) {
+          leaveVoiceChannel(true);
+          state.user = null;
+          savePersistedState();
+        }
+        showSuspensionScreen(userPrefs.deviceSuspensionLock);
+        return true;
+      }
       if (!state.user) return false;
       const rec = getSuspensionRecord(state.user.uid);
       if (rec) {
@@ -1936,10 +1955,12 @@
       return repliedToMe || mentionedMe;
     }
 
-    function renderMessages() {
+    function renderMessages(forceScrollBottom = false) {
       const container = document.getElementById('messages-container');
       const scope = getCurrentScope();
       const q = state.search.trim().toLowerCase();
+      const wasNearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 120;
+      const scopeChanged = lastScrolledScope !== scope;
       const list = state.messages.filter(m => m.scope === scope && !isBlocked(m.authorId) && (!q || (m.text || '').toLowerCase().includes(q) || (m.author || '').toLowerCase().includes(q)));
       container.innerHTML = '';
 
@@ -2018,6 +2039,11 @@
         const u = state.users.find(x => x.usernameLower === el.dataset.mentionProfile.toLowerCase());
         if (u) openProfileModal(u.uid);
       });
+
+      if (forceScrollBottom || scopeChanged || wasNearBottom) {
+        container.scrollTop = container.scrollHeight;
+        lastScrolledScope = scope;
+      }
     }
 
     document.getElementById('messages-container').addEventListener('play', e => {
@@ -2431,8 +2457,13 @@
     function setAuthMode(mode) {
       state.authMode = mode === 'login' ? 'login' : 'register';
       const isLogin = state.authMode === 'login';
-      document.getElementById('tab-register').className = `py-1.5 rounded-md ${!isLogin ? 'bg-discord-brand text-white' : 'text-discord-muted hover:text-white'}`;
-      document.getElementById('tab-login').className = `py-1.5 rounded-md ${isLogin ? 'bg-discord-brand text-white' : 'text-discord-muted hover:text-white'}`;
+      const regTab = document.getElementById('tab-register');
+      const logTab = document.getElementById('tab-login');
+      const accent = userPrefs.accentColor || '#5865f2';
+      regTab.className = `py-1.5 rounded-md ${!isLogin ? 'bg-discord-brand text-white' : 'text-discord-muted hover:text-white'}`;
+      logTab.className = `py-1.5 rounded-md ${isLogin ? 'bg-discord-brand text-white' : 'text-discord-muted hover:text-white'}`;
+      regTab.style.backgroundColor = !isLogin ? accent : '';
+      logTab.style.backgroundColor = isLogin ? accent : '';
       document.getElementById('display-name-field').classList.toggle('hidden', isLogin);
       document.getElementById('color-picker-field').classList.toggle('hidden', isLogin);
       document.getElementById('auth-submit-btn').textContent = isLogin ? 'Log In' : 'Create Account';
@@ -2469,6 +2500,9 @@
     document.getElementById('tab-login').onclick = () => setAuthMode('login');
 
     document.getElementById('guest-continue-btn').onclick = () => {
+      if (userPrefs.deviceSuspensionLock && userPrefs.deviceSuspensionLock.until > Date.now()) {
+        return showSuspensionScreen(userPrefs.deviceSuspensionLock);
+      }
       const num = (state.users || []).filter(u => /^guest\d+$/i.test(u.username || '')).length + 1;
       const name = `Guest${num}`;
       completeAuthLogin({
@@ -2480,6 +2514,9 @@
 
     document.getElementById('auth-form').onsubmit = async e => {
       e.preventDefault();
+      if (userPrefs.deviceSuspensionLock && userPrefs.deviceSuspensionLock.until > Date.now()) {
+        return showSuspensionScreen(userPrefs.deviceSuspensionLock);
+      }
       setAuthError('');
       const rawUsername = (document.getElementById('auth-username').value || '').trim().replace(/^@/, '');
       const usernameLower = rawUsername.toLowerCase();
@@ -2784,7 +2821,7 @@
       state.pendingAttachments = [];
       document.getElementById('reply-banner').classList.add('hidden');
       renderPendingAttachments();
-      savePersistedState(); renderMessages();
+      savePersistedState(); renderMessages(true);
       await syncMessageToSupabase(msg).catch(() => {});
       if (msg.syncFailed) renderMessages();
     };
@@ -2884,6 +2921,8 @@
       if (state.user && !enforceSuspensionKick()) closeModal('auth-modal');
       renderAll();
       restorePersistentMedia();
+      const mc = document.getElementById('messages-container');
+      if (mc) mc.scrollTop = mc.scrollHeight;
 
       setInterval(async () => {
         try {
