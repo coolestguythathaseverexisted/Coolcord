@@ -74,6 +74,17 @@
         <button type="button" id="tab-login" class="py-1.5 rounded-md text-discord-muted hover:text-white">Log In</button>
       </div>
 
+      <div id="suspension-screen" class="hidden space-y-4 rounded-xl bg-discord-rail border border-red-500/50 p-4 text-sm text-discord-text">
+        <p id="suspension-main-line" class="font-semibold text-red-300 leading-relaxed"></p>
+        <p id="suspension-reason-line" class="text-discord-muted leading-relaxed"></p>
+        <p id="suspension-countdown-line" class="text-amber-300 font-medium leading-relaxed"></p>
+        <div class="pt-2 border-t border-discord-border flex justify-end">
+          <button type="button" id="suspension-back-btn" class="px-4 py-2 rounded-lg bg-discord-sidebar hover:bg-discord-hover text-xs font-semibold text-white">
+            Back to Log In
+          </button>
+        </div>
+      </div>
+
       <form id="auth-form" class="space-y-3.5">
         <div id="display-name-field">
           <label class="block text-xs font-bold uppercase tracking-wider text-discord-muted mb-1">Display Name</label>
@@ -334,25 +345,14 @@
           <div id="self-modal-name" class="text-base font-bold text-white flex items-center gap-1.5"></div>
           <div id="self-modal-uid" class="text-xs text-discord-muted"></div>
         </div>
-        <div class="border-t border-discord-border pt-3 space-y-1.5">
-          <div class="text-[11px] font-bold uppercase tracking-wider text-discord-muted">Status</div>
+        <div class="space-y-2 border-t border-discord-border pt-3">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-discord-muted">Set Status</div>
           <div class="grid grid-cols-2 gap-1.5 text-xs">
-            <button type="button" data-status="online" class="px-2.5 py-1.5 rounded bg-discord-rail border border-discord-border hover:border-discord-green text-left flex items-center gap-2">
-              <span class="w-2.5 h-2.5 rounded-full bg-discord-green"></span> Online
-            </button>
-            <button type="button" data-status="idle" class="px-2.5 py-1.5 rounded bg-discord-rail border border-discord-border hover:border-amber-400 text-left flex items-center gap-2">
-              <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Idle
-            </button>
-            <button type="button" data-status="dnd" class="px-2.5 py-1.5 rounded bg-discord-rail border border-discord-border hover:border-discord-red text-left flex items-center gap-2">
-              <span class="w-2.5 h-2.5 rounded-full bg-discord-red"></span> Do Not Disturb
-            </button>
-            <button type="button" data-status="invisible" class="px-2.5 py-1.5 rounded bg-discord-rail border border-discord-border hover:border-slate-400 text-left flex items-center gap-2">
-              <span class="w-2.5 h-2.5 rounded-full bg-slate-500"></span> Invisible
-            </button>
+            <button type="button" data-status="online" class="px-2.5 py-1.5 rounded bg-discord-rail hover:bg-discord-hover text-emerald-300 font-semibold">Online</button>
+            <button type="button" data-status="idle" class="px-2.5 py-1.5 rounded bg-discord-rail hover:bg-discord-hover text-amber-300 font-semibold">Idle</button>
+            <button type="button" data-status="dnd" class="px-2.5 py-1.5 rounded bg-discord-rail hover:bg-discord-hover text-red-300 font-semibold">Do Not Disturb</button>
+            <button type="button" data-status="invisible" class="px-2.5 py-1.5 rounded bg-discord-rail hover:bg-discord-hover text-slate-300 font-semibold">Invisible</button>
           </div>
-        </div>
-        <div class="flex justify-end pt-2 border-t border-discord-border">
-          <button type="button" data-close-modal="self-profile-modal" class="px-3 py-1.5 rounded bg-discord-sidebar text-xs text-white">Close</button>
         </div>
       </div>
     </div>
@@ -434,7 +434,9 @@
         <div class="flex flex-wrap gap-2">
           <select id="dev-target-user" class="flex-1 rounded bg-discord-rail border border-discord-border px-2.5 py-1.5 text-xs text-white"></select>
           <input id="dev-suspend-hours" type="number" min="1" max="8760" value="24" class="w-20 rounded bg-discord-rail border border-discord-border px-2 py-1.5 text-xs text-white" />
+          <input id="dev-suspend-reason" type="text" maxlength="160" placeholder="Reason for suspension..." class="flex-1 min-w-[160px] rounded bg-discord-rail border border-discord-border px-2.5 py-1.5 text-xs text-white" />
           <button type="button" id="dev-suspend-btn" class="px-3 py-1.5 rounded bg-amber-500 text-black text-xs font-bold">Suspend (hrs)</button>
+          <button type="button" id="dev-unsuspend-btn" class="px-3 py-1.5 rounded bg-discord-green text-white text-xs font-bold">Unsuspend</button>
           <button type="button" id="dev-delete-user-btn" class="px-3 py-1.5 rounded bg-discord-red text-white text-xs font-bold">Delete User</button>
         </div>
       </div>
@@ -657,7 +659,8 @@
     let voiceStageExplicitlyOpened = false;
     let lastKnownMsgCount = 0;
     let gifObserver = null;
-
+    let suspensionCountdownTimer = null;
+    let activeSuspensionLock = null;
     const state = {
       authMode: 'register',
       user: null,
@@ -980,20 +983,81 @@
       if (!state.user || !uid) return false;
       return (state.blocked[state.user.uid] || []).includes(uid);
     }
+    function getSuspensionRecord(uid) {
+      const rec = userPrefs.suspensions?.[uid];
+      if (!rec) return null;
+      if (typeof rec === 'number') {
+        return rec > Date.now() ? { until: rec, hours: Math.max(1, Math.round((rec - Date.now()) / 3600000)), reason: 'No reason provided.' } : null;
+      }
+      if (typeof rec === 'object' && typeof rec.until === 'number' && rec.until > Date.now()) {
+        return rec;
+      }
+      return null;
+    }
     function isSuspended(uid) {
-      const until = userPrefs.suspensions?.[uid];
-      return typeof until === 'number' && until > Date.now();
+      return !!getSuspensionRecord(uid);
+    }
+    function formatDurationLeft(ms) {
+      const totalSec = Math.max(0, Math.ceil(ms / 1000));
+      const days = Math.floor(totalSec / 86400);
+      const hrs = Math.floor((totalSec % 86400) / 3600);
+      const mins = Math.floor((totalSec % 3600) / 60);
+      const secs = totalSec % 60;
+      const parts = [];
+      if (days) parts.push(`${days}d`);
+      if (hrs) parts.push(`${hrs}h`);
+      if (mins) parts.push(`${mins}m`);
+      parts.push(`${secs}s`);
+      return parts.join(' ');
+    }
+    function stopSuspensionScreen() {
+      activeSuspensionLock = null;
+      if (suspensionCountdownTimer) { clearInterval(suspensionCountdownTimer); suspensionCountdownTimer = null; }
+      document.getElementById('suspension-screen')?.classList.add('hidden');
+      document.getElementById('auth-form')?.classList.remove('hidden');
+      document.querySelector('#auth-modal .grid')?.classList.remove('hidden');
+      document.getElementById('auth-subtitle')?.classList.remove('hidden');
+    }
+    function showSuspensionScreen(rec) {
+      if (!rec || rec.until <= Date.now()) {
+        stopSuspensionScreen();
+        return;
+      }
+      activeSuspensionLock = rec;
+      document.getElementById('auth-form')?.classList.add('hidden');
+      document.querySelector('#auth-modal .grid')?.classList.add('hidden');
+      document.getElementById('auth-subtitle')?.classList.add('hidden');
+      document.getElementById('suspension-screen')?.classList.remove('hidden');
+      document.getElementById('auth-title').textContent = 'Account Suspended';
+
+      const updateText = () => {
+        const leftMs = rec.until - Date.now();
+        if (leftMs <= 0) {
+          stopSuspensionScreen();
+          return;
+        }
+        const hoursLabel = rec.hours ? `${rec.hours} hour${rec.hours === 1 ? '' : 's'}` : formatDurationLeft(leftMs);
+        const endStr = new Date(rec.until).toLocaleString();
+        document.getElementById('suspension-main-line').textContent =
+          `Your account has been Suspended for ${hoursLabel}, it will last until ${endStr}`;
+        document.getElementById('suspension-reason-line').textContent =
+          `The reason if this suspension is ${rec.reason || 'No reason provided.'}`;
+        document.getElementById('suspension-countdown-line').textContent =
+          `You can reactivate your account in ${formatDurationLeft(leftMs)}`;
+      };
+      updateText();
+      if (suspensionCountdownTimer) clearInterval(suspensionCountdownTimer);
+      suspensionCountdownTimer = setInterval(updateText, 1000);
+      openModal('auth-modal');
     }
     function enforceSuspensionKick() {
       if (!state.user) return false;
-      if (isSuspended(state.user.uid)) {
-        const until = new Date(userPrefs.suspensions[state.user.uid]).toLocaleString();
+      const rec = getSuspensionRecord(state.user.uid);
+      if (rec) {
         leaveVoiceChannel(true);
         state.user = null;
         savePersistedState();
-        setAuthMode('login');
-        setAuthError(`Account suspended until ${until}.`);
-        openModal('auth-modal');
+        showSuspensionScreen(rec);
         return true;
       }
       return false;
@@ -1439,7 +1503,8 @@
             const toUser = getUserByUid(r.toUid);
             const row = document.createElement('div');
             row.className = 'flex items-center justify-between gap-1 px-2 py-1.5 rounded bg-discord-rail/60 border border-discord-border text-xs text-discord-muted';
-            row.innerHTML = `<span class="truncate">Pending: ${escapeHtml(toUser ? getUserLabel(toUser) : r.toUid)}</span>`;
+            row.innerHTML = `<span class="truncate">Pending: ${escapeHtml(toUser ? getUserLabel(toUser) : r.toUid)}</span><button type="button" data-cancel-req class="px-1.5 py-0.5 rounded bg-discord-red/25 hover:bg-discord-red text-red-200 hover:text-white text-[10px] shrink-0">Cancel</button>`;
+            row.querySelector('[data-cancel-req]').onclick = () => declineFriendRequest(r.id);
             list.appendChild(row);
           });
         } else {
@@ -1746,31 +1811,38 @@
       const rack = document.getElementById('emoji-rack-popup');
       emojiPickerCallback = onPick;
       const makeBtn = e => `<button type="button" data-pick-emoji="${e}" class="p-1.5 rounded hover:bg-discord-hover text-base">${e}</button>`;
+      const recent = Object.entries(userPrefs.emojiUsage || {})
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 8)
+        .map(([e]) => e);
+
       rack.innerHTML = `
         <div class="flex items-center justify-between border-b border-discord-border pb-1.5">
-          <span class="text-[11px] font-bold uppercase text-discord-muted">${onPick ? 'Pick Reaction' : 'Emoji Rack'}</span>
+          <span class="text-[11px] font-bold uppercase text-indigo-300">Emoji Rack</span>
           <button type="button" id="close-emoji-rack-btn" class="text-xs text-discord-muted hover:text-white px-1">✕</button>
         </div>
-        <div class="grid grid-cols-7 gap-1">${EMOJI_CATALOG.map(makeBtn).join('')}</div>`;
+        ${recent.length ? `<div class="space-y-1"><div class="text-[10px] font-bold uppercase text-discord-muted">Recent</div><div class="flex flex-wrap gap-1">${recent.map(makeBtn).join('')}</div></div>` : ''}
+        <div class="grid grid-cols-8 gap-1">${EMOJI_CATALOG.map(makeBtn).join('')}</div>`;
       rack.querySelector('#close-emoji-rack-btn').onclick = () => { emojiPickerCallback = null; rack.classList.add('hidden'); };
       rack.querySelectorAll('[data-pick-emoji]').forEach(btn => {
         btn.onclick = () => {
           const emoji = btn.dataset.pickEmoji;
-          const cb = emojiPickerCallback;
           recordEmojiUsage(emoji);
+          if (typeof emojiPickerCallback === 'function') emojiPickerCallback(emoji);
           emojiPickerCallback = null;
           rack.classList.add('hidden');
-          if (typeof cb === 'function') cb(emoji);
         };
       });
       rack.classList.remove('hidden');
     }
 
-    async function searchKlipyOrFallbackGifs(query) {
+    async function searchKlipyOrFallbackGifs(query, page = 0) {
       const q = String(query || '').trim();
+      const pageSize = 20;
+      const offset = Math.max(0, page) * pageSize;
       const endpoints = [];
-      if (TENOR_API_KEY) endpoints.push(q ? `https://tenor.googleapis.com/v2/search?q=${encodeURIComponent(q)}&key=${encodeURIComponent(TENOR_API_KEY)}&limit=50` : `https://tenor.googleapis.com/v2/featured?key=${encodeURIComponent(TENOR_API_KEY)}&limit=50`);
-      if (GIPHY_API_KEY) endpoints.push(q ? `https://api.giphy.com/v1/gifs/search?api_key=${encodeURIComponent(GIPHY_API_KEY)}&q=${encodeURIComponent(q)}&limit=50&rating=g` : `https://api.giphy.com/v1/gifs/trending?api_key=${encodeURIComponent(GIPHY_API_KEY)}&limit=50&rating=g`);
+      if (TENOR_API_KEY) endpoints.push(q ? `https://tenor.googleapis.com/v2/search?q=${encodeURIComponent(q)}&key=${encodeURIComponent(TENOR_API_KEY)}&limit=${pageSize}&pos=${offset}` : `https://tenor.googleapis.com/v2/featured?key=${encodeURIComponent(TENOR_API_KEY)}&limit=${pageSize}&pos=${offset}`);
+      if (GIPHY_API_KEY) endpoints.push(q ? `https://api.giphy.com/v1/gifs/search?api_key=${encodeURIComponent(GIPHY_API_KEY)}&q=${encodeURIComponent(q)}&limit=${pageSize}&offset=${offset}&rating=g` : `https://api.giphy.com/v1/gifs/trending?api_key=${encodeURIComponent(GIPHY_API_KEY)}&limit=${pageSize}&offset=${offset}&rating=g`);
       for (const url of endpoints) {
         try {
           const res = await fetch(url);
@@ -1781,10 +1853,13 @@
             title: item?.title || item?.content_description || q || 'GIF',
             url: item?.images?.fixed_height?.url || item?.images?.downsized?.url || item?.media_formats?.gif?.url || ''
           })).filter(x => x.url);
-          if (mapped.length) return { items: mapped, live: true };
+          if (mapped.length) return { items: mapped, live: true, hasMore: mapped.length >= pageSize };
         } catch (_) {}
       }
-      return { items: GIF_PRESETS, live: false };
+      const totalPages = Math.max(1, Math.ceil(GIF_PRESETS.length / 4));
+      const safePage = ((page % totalPages) + totalPages) % totalPages;
+      const sliced = GIF_PRESETS.slice(safePage * 4, safePage * 4 + 4);
+      return { items: sliced.length ? sliced : GIF_PRESETS, live: false, hasMore: true };
     }
 
     function renderGifPopup() {
@@ -1795,14 +1870,27 @@
           <button type="button" id="close-gif-popup-btn" class="text-xs text-discord-muted hover:text-white px-1">✕</button>
         </div>
         <input id="gif-query-input" type="search" placeholder="Search public GIFs (e.g. ENA, Dream BBQ)..." class="w-full rounded bg-discord-rail border border-discord-border px-2.5 py-1.5 text-xs text-white" />
-        <div id="gif-results" class="grid grid-cols-2 gap-1.5"></div>`;
+        <div id="gif-results" class="grid grid-cols-2 gap-1.5"></div>
+        <div class="flex items-center justify-between pt-1.5 border-t border-discord-border text-xs">
+          <button type="button" id="gif-prev-page-btn" class="px-2.5 py-1 rounded bg-discord-sidebar hover:bg-discord-hover text-white disabled:opacity-40">Prev</button>
+          <span id="gif-page-label" class="text-[11px] text-discord-muted">Page 1</span>
+          <button type="button" id="gif-next-page-btn" class="px-2.5 py-1 rounded bg-discord-sidebar hover:bg-discord-hover text-white disabled:opacity-40">Next</button>
+        </div>`;
       popup.querySelector('#close-gif-popup-btn').onclick = () => popup.classList.add('hidden');
       const input = popup.querySelector('#gif-query-input');
       const results = popup.querySelector('#gif-results');
+      const prevBtn = popup.querySelector('#gif-prev-page-btn');
+      const nextBtn = popup.querySelector('#gif-next-page-btn');
+      const pageLabel = popup.querySelector('#gif-page-label');
+      let page = 0;
       let timer = null;
       const draw = async () => {
         results.innerHTML = '<div class="col-span-2 text-center text-xs text-discord-muted py-4">Searching...</div>';
-        const { items } = await searchKlipyOrFallbackGifs(input.value);
+        prevBtn.disabled = page <= 0;
+        nextBtn.disabled = true;
+        pageLabel.textContent = `Page ${page + 1}`;
+        const { items, hasMore } = await searchKlipyOrFallbackGifs(input.value, page);
+        nextBtn.disabled = !hasMore;
         if (gifObserver) { gifObserver.disconnect(); gifObserver = null; }
         results.innerHTML = items.map(g => `
           <button type="button" data-gif="${escapeHtml(g.url)}" class="rounded overflow-hidden border border-discord-border bg-discord-rail p-1 text-left hover:border-discord-brand">
@@ -1833,7 +1921,9 @@
           };
         });
       };
-      input.oninput = () => { clearTimeout(timer); timer = setTimeout(draw, 220); };
+      prevBtn.onclick = () => { if (page > 0) { page--; draw(); } };
+      nextBtn.onclick = () => { page++; draw(); };
+      input.oninput = () => { page = 0; clearTimeout(timer); timer = setTimeout(draw, 220); };
       draw();
       popup.classList.remove('hidden');
     }
@@ -2305,16 +2395,19 @@
         state.friends = map;
       }
 
-      const alerts = await sbFetch('system_alerts?select=*&order=sent_at.desc&limit=5');
-      if (Array.isArray(alerts) && alerts.length) {
-        const latest = alerts[0];
-        userPrefs.seenAlertIds = Array.isArray(userPrefs.seenAlertIds) ? userPrefs.seenAlertIds : [];
-        if (latest?.id && !userPrefs.seenAlertIds.includes(latest.id)) {
-          userPrefs.seenAlertIds.push(latest.id);
-          savePrefs();
-          document.getElementById('storage-alert-meta').textContent = `Sent by ${latest.by_label || 'Owner'}`;
-          openModal('storage-alert-modal');
+      const remoteSuspensions = await sbFetch('user_suspensions?select=*&limit=500');
+      if (Array.isArray(remoteSuspensions)) {
+        const nextSusp = {};
+        for (const s of remoteSuspensions) {
+          const untilMs = s.until ? new Date(s.until).getTime() : 0;
+          if (s.uid && untilMs > Date.now()) {
+            nextSusp[s.uid] = { until: untilMs, hours: s.hours || Math.max(1, Math.round((untilMs - Date.now()) / 3600000)), reason: s.reason || 'No reason provided.' };
+          }
         }
+        userPrefs.suspensions = nextSusp;
+        savePrefs();
+      } else if (remoteSuspensions?.__error && remoteSuspensions.status !== 404) {
+        // Keep local suspensions if Supabase table is not created yet or temporarily unreachable.
       }
 
       savePersistedState();
@@ -2348,10 +2441,13 @@
     }
 
     function completeAuthLogin(userObj) {
-      if (isSuspended(userObj.uid)) {
-        const until = new Date(userPrefs.suspensions[userObj.uid]).toLocaleString();
-        return setAuthError(`Account suspended until ${until}.`);
+      const rec = getSuspensionRecord(userObj.uid);
+      if (rec) {
+        state.user = null;
+        savePersistedState();
+        return showSuspensionScreen(rec);
       }
+      stopSuspensionScreen();
       state.user = userObj;
       if (!state.users.some(u => u.uid === userObj.uid)) state.users.push(userObj);
       const srv = state.servers[0];
@@ -2491,14 +2587,36 @@
 
     // Owner Dev Menu
     document.getElementById('open-dev-menu-btn').onclick = openDevMenuModal;
-    document.getElementById('dev-suspend-btn').onclick = () => {
+    document.getElementById('suspension-back-btn').onclick = () => {
+      stopSuspensionScreen();
+      setAuthMode('login');
+      setAuthError('');
+    };
+    document.getElementById('dev-suspend-btn').onclick = async () => {
       const uid = document.getElementById('dev-target-user').value;
       const hrs = Math.max(1, Number(document.getElementById('dev-suspend-hours').value) || 24);
+      const reason = (document.getElementById('dev-suspend-reason').value || '').trim() || 'No reason provided.';
       if (!uid) return;
-      userPrefs.suspensions[uid] = Date.now() + hrs * 3600 * 1000;
+      const until = Date.now() + hrs * 3600 * 1000;
+      userPrefs.suspensions[uid] = { until, hours: hrs, reason };
       savePrefs();
+      await upsertWithSchemaFallback('user_suspensions', {
+        uid,
+        until: new Date(until).toISOString(),
+        hours: hrs,
+        reason,
+        updated_at: new Date().toISOString()
+      }, 'uid').catch(() => {});
       if (state.user?.uid === uid) enforceSuspensionKick();
       showToast(`Suspended user for ${hrs}h.`);
+    };
+    document.getElementById('dev-unsuspend-btn').onclick = async () => {
+      const uid = document.getElementById('dev-target-user').value;
+      if (!uid) return;
+      delete userPrefs.suspensions[uid];
+      savePrefs();
+      await sbFetch(`user_suspensions?uid=eq.${encodeURIComponent(uid)}`, { method: 'DELETE' }).catch(() => {});
+      showToast('User unsuspended.');
     };
     document.getElementById('dev-delete-user-btn').onclick = async () => {
       const uid = document.getElementById('dev-target-user').value;
