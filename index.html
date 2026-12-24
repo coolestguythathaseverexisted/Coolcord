@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <script>
-    tailwind.config = {
+    tailwind.config ={
       darkMode: 'class',
       theme: {
         extend: {
@@ -663,6 +663,10 @@
       { title: 'Dance', url: 'https://media.giphy.com/media/l3vRlT2k2L35Cnn5C/giphy.gif' }
     ];
 
+    // Optional: paste your own free Giphy or Tenor API key here for guaranteed live Discord-style search
+    const GIPHY_API_KEY = 'jfoMJVBkf3RFi3OJpc6HpPuwynsHQbCe';
+    const TENOR_API_KEY = '';
+
     const CUSTOM_ICE_SERVERS = [
       { urls: 'stun:stun.relay.metered.ca:80' },
       { urls: 'turn:global.relay.metered.ca:80', username: '1c5bbb67fdfe440c835046a9', credential: 'pO/4UnRMfAXB+/iA' },
@@ -947,7 +951,8 @@
         attachments: (msg.attachments || []).map(a => ({
           name: a.name,
           mime: a.mime,
-          url: a.url && !a.url.startsWith('blob:') ? a.url : null,
+          url: (a.url && !a.url.startsWith('blob:')) ? a.url : (a.dataUrl || null),
+          dataUrl: a.dataUrl || null,
           uploadedAt: a.uploadedAt || msg.createdAt || Date.now(),
           textContent: typeof a.textContent === 'string' ? a.textContent.slice(0, 8000) : null
         })),
@@ -1856,63 +1861,91 @@
 
     async function searchKlipyOrFallbackGifs(query) {
       const q = String(query || '').trim();
-      const endpoints = q
-        ? [
-            `https://api.klipy.com/v1/gifs/search?q=${encodeURIComponent(q)}&limit=16`,
-            `https://g.tenor.com/v1/search?q=${encodeURIComponent(q)}&key=LIVDSRZULELA&limit=16`
-          ]
-        : [
-            'https://api.klipy.com/v1/gifs/trending?limit=16',
-            'https://g.tenor.com/v1/trending?key=LIVDSRZULELA&limit=16'
-          ];
+      const endpoints = [];
 
-      for (const url of endpoints) {
+      if (TENOR_API_KEY) {
+        endpoints.push(
+          q
+            ? { type: 'tenor-v2', url: `https://tenor.googleapis.com/v2/search?q=${encodeURIComponent(q)}&key=${encodeURIComponent(TENOR_API_KEY)}&limit=16` }
+            : { type: 'tenor-v2', url: `https://tenor.googleapis.com/v2/featured?key=${encodeURIComponent(TENOR_API_KEY)}&limit=16` }
+        );
+      }
+      if (GIPHY_API_KEY) {
+        endpoints.push(
+          q
+            ? { type: 'giphy', url: `https://api.giphy.com/v1/gifs/search?api_key=${encodeURIComponent(GIPHY_API_KEY)}&q=${encodeURIComponent(q)}&limit=16&rating=g` }
+            : { type: 'giphy', url: `https://api.giphy.com/v1/gifs/trending?api_key=${encodeURIComponent(GIPHY_API_KEY)}&limit=16&rating=g` }
+        );
+      }
+
+      // Public fallbacks (can be rate-limited or CORS-blocked depending on network)
+      endpoints.push(
+        q
+          ? { type: 'tenor', url: `https://g.tenor.com/v1/search?q=${encodeURIComponent(q)}&key=LIVDSRZULELA&limit=16` }
+          : { type: 'tenor', url: 'https://g.tenor.com/v1/trending?key=LIVDSRZULELA&limit=16' },
+        q
+          ? { type: 'giphy', url: `https://api.giphy.com/v1/gifs/search?api_key=dc6zaTOxFJmzC&q=${encodeURIComponent(q)}&limit=16&rating=g` }
+          : { type: 'giphy', url: 'https://api.giphy.com/v1/gifs/trending?api_key=dc6zaTOxFJmzC&limit=16&rating=g' }
+      );
+
+      for (const ep of endpoints) {
         try {
           const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-          const t = controller ? setTimeout(() => controller.abort(), 3000) : null;
-          const res = await fetch(url, { signal: controller ? controller.signal : undefined });
+          const t = controller ? setTimeout(() => controller.abort(), 4500) : null;
+          const res = await fetch(ep.url, { signal: controller ? controller.signal : undefined });
           if (t) clearTimeout(t);
           if (!res.ok) continue;
           const data = await res.json();
+
           const list = Array.isArray(data?.data)
             ? data.data
             : (Array.isArray(data?.results) ? data.results : []);
           const mapped = list.map(item => ({
             title: item?.title || item?.content_description || item?.h1_title || q || 'GIF',
-            url: item?.url
+            url: item?.images?.fixed_height?.url
+              || item?.images?.downsized?.url
               || item?.media_formats?.gif?.url
+              || item?.media_formats?.tinygif?.url
               || item?.media?.[0]?.gif?.url
-              || item?.images?.fixed_height?.url
+              || item?.media?.[0]?.tinygif?.url
               || ''
-          })).filter(x => x.url);
-          if (mapped.length) return mapped;
+          })).filter(x => x.url && /^https?:\/\//i.test(x.url));
+
+          if (mapped.length) return { items: mapped, live: true };
         } catch (_) {}
       }
 
-      if (!q) return GIF_PRESETS;
+      if (!q) return { items: GIF_PRESETS, live: false };
       const ql = q.toLowerCase();
       const terms = ql.split(/\s+/).filter(Boolean);
       const matches = GIF_PRESETS.filter(g => terms.some(t => g.title.toLowerCase().includes(t) || g.url.toLowerCase().includes(t)));
-      return matches.length ? matches : GIF_PRESETS;
+      return { items: matches, live: false };
     }
 
     function renderGifPopup() {
       const popup = document.getElementById('gif-search-popup');
       popup.innerHTML = `
         <div class="flex items-center justify-between border-b border-discord-border pb-1.5">
-          <span class="text-[11px] font-bold uppercase text-indigo-300">Klipy GIF Search</span>
+          <span class="text-[11px] font-bold uppercase text-indigo-300">Klipy / Public GIF Search</span>
           <button type="button" id="close-gif-popup-btn" class="text-xs text-discord-muted hover:text-white px-1">✕</button>
         </div>
-        <input id="gif-query-input" type="search" placeholder="Search Klipy GIFs..." class="w-full rounded bg-discord-rail border border-discord-border px-2.5 py-1.5 text-xs text-white" />
+        <input id="gif-query-input" type="search" placeholder="Search public GIFs (e.g. ENA, Dream BBQ)..." class="w-full rounded bg-discord-rail border border-discord-border px-2.5 py-1.5 text-xs text-white" />
         <div id="gif-results" class="grid grid-cols-2 gap-1.5"></div>`;
       popup.querySelector('#close-gif-popup-btn').onclick = () => popup.classList.add('hidden');
       const input = popup.querySelector('#gif-query-input');
       const results = popup.querySelector('#gif-results');
       let timer = null;
       const draw = async () => {
-        results.innerHTML = '<div class="col-span-2 text-center text-xs text-discord-muted py-4">Searching GIFs...</div>';
-        const items = await searchKlipyOrFallbackGifs(input.value);
-        results.innerHTML = items.map(g => `<button type="button" data-gif="${escapeHtml(g.url)}" class="rounded overflow-hidden border border-discord-border bg-discord-rail p-1 text-left hover:border-discord-brand"><img src="${escapeHtml(g.url)}" alt="${escapeHtml(g.title)}" loading="lazy" class="w-full h-20 object-cover rounded bg-black/40" /><div class="text-[10px] text-white truncate mt-1">${escapeHtml(g.title)}</div></button>`).join('');
+        results.innerHTML = '<div class="col-span-2 text-center text-xs text-discord-muted py-4">Searching public GIFs...</div>';
+        const { items, live } = await searchKlipyOrFallbackGifs(input.value);
+        if (!items.length) {
+          results.innerHTML = '<div class="col-span-2 text-center text-[11px] text-amber-300 py-4 px-2">Live GIF search is rate-limited/blocked without an API key. Paste a free Giphy or Tenor key into <code>GIPHY_API_KEY</code> or <code>TENOR_API_KEY</code> in <code>index.html</code> to search any GIF (like ENA).</div>';
+          return;
+        }
+        const notice = !live && input.value.trim()
+          ? '<div class="col-span-2 text-[10px] text-amber-300 px-1">Offline/preset results only — add a free Giphy/Tenor key for full live search.</div>'
+          : '';
+        results.innerHTML = notice + items.map(g => `<button type="button" data-gif="${escapeHtml(g.url)}" class="rounded overflow-hidden border border-discord-border bg-discord-rail p-1 text-left hover:border-discord-brand"><img src="${escapeHtml(g.url)}" alt="${escapeHtml(g.title)}" loading="lazy" class="w-full h-20 object-cover rounded bg-black/40" /><div class="text-[10px] text-white truncate mt-1">${escapeHtml(g.title)}</div></button>`).join('');
         results.querySelectorAll('img').forEach((img, idx) => {
           img.onerror = () => {
             const fallback = GIF_PRESETS[idx % GIF_PRESETS.length];
@@ -2225,12 +2258,24 @@
       for (const file of Array.from(fileList || [])) {
         if (file.size > maxBytes) { showToast(`${file.name} exceeds limit.`); continue; }
         const ext = (file.name || '').split('.').pop().toLowerCase();
+        const mime = String(file.type || '').toLowerCase();
         let textContent = null;
         if (TEXT_EXTS.has(ext) && file.size <= 256 * 1024) {
           try { textContent = await file.text(); } catch (_) {}
         }
         const url = URL.createObjectURL(file);
-        out.push({ name: file.name, mime: file.type, url, dataUrl: null, textContent, uploadedAt: now });
+        let dataUrl = null;
+        const isMedia = mime.startsWith('image/') || mime.startsWith('audio/') || mime.startsWith('video/')
+          || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'mp3', 'wav', 'ogg', 'm4a', 'mp4', 'webm', 'mov'].includes(ext);
+        if (isMedia && file.size <= 5 * 1024 * 1024) {
+          dataUrl = await new Promise(resolve => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(file);
+          });
+        }
+        out.push({ name: file.name, mime: file.type, url: dataUrl || url, dataUrl, textContent, uploadedAt: now });
       }
       return out;
     }
