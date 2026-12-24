@@ -502,6 +502,36 @@
     </div>
   </div>
 
+  <!-- Server Settings / Leave Modal -->
+  <div id="server-settings-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4">
+    <div class="w-full max-w-sm rounded-xl bg-discord-chat border border-discord-border p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-bold text-white">Server Settings</h3>
+        <button type="button" data-close-modal="server-settings-modal" class="text-discord-muted hover:text-white">✕</button>
+      </div>
+      <form id="server-settings-form" class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-discord-muted mb-1">Server Name</label>
+          <input id="edit-server-name" type="text" required maxlength="32"
+            class="w-full rounded-lg bg-discord-rail border border-discord-border px-3 py-2 text-sm text-white focus:outline-none focus:border-discord-brand" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-discord-muted mb-1">Server Icon URL (Optional)</label>
+          <input id="edit-server-icon" type="url" placeholder="https://..."
+            class="w-full rounded-lg bg-discord-rail border border-discord-border px-3 py-2 text-sm text-white focus:outline-none focus:border-discord-brand" />
+        </div>
+        <div id="server-owner-save-row" class="flex justify-end gap-2 pt-2 border-t border-discord-border">
+          <button type="button" data-close-modal="server-settings-modal" class="px-3 py-1.5 rounded bg-discord-sidebar text-xs">Cancel</button>
+          <button type="submit" class="px-4 py-1.5 rounded bg-discord-green text-white text-xs font-semibold">Save Server</button>
+        </div>
+      </form>
+      <div id="leave-server-row" class="pt-3 border-t border-discord-border flex items-center justify-between">
+        <span class="text-xs text-discord-muted">Leave this server</span>
+        <button type="button" id="leave-server-btn" class="px-3 py-1.5 rounded bg-discord-red hover:bg-red-600 text-white text-xs font-semibold">Leave Server</button>
+      </div>
+    </div>
+  </div>
+
   <!-- User Profile Modal -->
   <div id="profile-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4">
     <div class="w-full max-w-sm rounded-xl bg-discord-chat border border-discord-border overflow-hidden">
@@ -544,6 +574,7 @@
   <script>
     const SUPABASE_URL = 'https://kyaxodhzogohtgaxctkf.supabase.co';
     const SUPABASE_KEY = 'sb_publishable_sbr0AuZBCUWg5Bwet-_vOQ_-qSRHyi_';
+    const MEDIA_BUCKET = 'attachments';
     const BROADCAST_ALERT_URL = 'https://kyaxodhzogohtgaxctkf.supabase.co/functions/v1/broadcast-storage-alert';
     const INVITE_PREFIX = '[[SERVER_INVITE:';
     const INVITE_SUFFIX = ']]';
@@ -613,7 +644,6 @@
     let voiceHeartbeatTimer = null;
     let voiceSignalPollTimer = null;
     let lastMediaUserGestureAt = 0;
-    let mediaAutoplayRetryTimer = null;
     let activeMediaState = { url: null, name: 'Media', type: 'audio', paused: true, currentTime: 0 };
     const peerConnections = new Map();
     const remoteAudioEls = new Map();
@@ -626,6 +656,7 @@
     let voiceStageOpen = false;
     let voiceStageExplicitlyOpened = false;
     let lastKnownMsgCount = 0;
+    let gifObserver = null;
 
     const state = {
       authMode: 'register',
@@ -811,11 +842,62 @@
       if (!res.ok) showToast(`Profile sync failed (${res.error})`);
     }
 
+    async function uploadAttachmentsToSupabase(attachments, msgId) {
+      const out = [];
+      for (let i = 0; i < (attachments || []).length; i++) {
+        const att = { ...attachments[i] };
+        const hasRemoteUrl = att.url && !String(att.url).startsWith('blob:') && !String(att.url).startsWith('data:');
+        if (att.storagePath && hasRemoteUrl) {
+          out.push(att);
+          continue;
+        }
+        const blobSource = att.blob || att.dataUrl || (String(att.url || '').startsWith('blob:') ? att.url : null);
+        if (!blobSource) {
+          out.push(att);
+          continue;
+        }
+        try {
+          const blob = blobSource instanceof Blob ? blobSource : await (await fetch(blobSource)).blob();
+          const safeName = String(att.name || `file-${i}`).replace(/[^A-Za-z0-9._-]/g, '_');
+          const uid = state.user?.uid || 'anon';
+          const storagePath = `${uid}/${msgId}-${i}-${safeName}`;
+          const encodedPath = storagePath.split('/').map(encodeURIComponent).join('/');
+          const uploadRes = await fetch(`${SUPABASE_URL}/storage/v1/object/${encodeURIComponent(MEDIA_BUCKET)}/${encodedPath}`, {
+            method: 'POST',
+            headers: {
+              apikey: SUPABASE_KEY,
+              ...(SUPABASE_KEY.startsWith('eyJ') ? { Authorization: `Bearer ${SUPABASE_KEY}` } : {}),
+              'Content-Type': att.mime || blob.type || 'application/octet-stream',
+              'x-upsert': 'true'
+            },
+            body: blob
+          });
+          if (!uploadRes.ok) {
+            const errText = await uploadRes.text().catch(() => uploadRes.statusText);
+            showToast(`Storage upload failed (${uploadRes.status}): ${errText}`);
+            out.push(att);
+            continue;
+          }
+          att.storagePath = storagePath;
+          att.url = `${SUPABASE_URL}/storage/v1/object/public/${encodeURIComponent(MEDIA_BUCKET)}/${encodedPath}`;
+          att.dataUrl = null;
+          delete att.blob;
+          out.push(att);
+        } catch (err) {
+          showToast(`Storage upload error: ${err?.message || err}`);
+          out.push(att);
+        }
+      }
+      return out;
+    }
+
     async function syncMessageToSupabase(msg) {
       if (!msg || !msg.id) return;
       if (state.user && msg.authorId === state.user.uid && !isGuestUser(state.user)) {
         await syncProfileToSupabase(state.user);
       }
+      const preparedAttachments = await uploadAttachmentsToSupabase(msg.attachments || [], msg.id);
+      msg.attachments = preparedAttachments;
       const row = {
         id: msg.id,
         scope: msg.scope,
@@ -825,11 +907,12 @@
         color: msg.color || '#5865f2',
         text: msg.text || '',
         reply_to: msg.replyTo || null,
-        attachments: (msg.attachments || []).map(a => ({
+        attachments: preparedAttachments.map(a => ({
           name: a.name,
           mime: a.mime,
-          url: (a.url && !a.url.startsWith('blob:')) ? a.url : (a.dataUrl || null),
-          dataUrl: a.dataUrl || null,
+          storagePath: a.storagePath || null,
+          url: (a.url && !a.url.startsWith('blob:') && !a.url.startsWith('data:')) ? a.url : null,
+          dataUrl: a.storagePath ? null : (a.dataUrl || null),
           uploadedAt: a.uploadedAt || msg.createdAt || Date.now(),
           textContent: typeof a.textContent === 'string' ? a.textContent.slice(0, 8000) : null
         })),
@@ -843,6 +926,15 @@
     }
 
     async function deleteMessageFromSupabase(msgId) {
+      const target = state.messages.find(m => m.id === msgId);
+      const paths = (target?.attachments || []).map(a => a?.storagePath).filter(Boolean);
+      if (paths.length) {
+        await fetch(`${SUPABASE_URL}/storage/v1/object/${encodeURIComponent(MEDIA_BUCKET)}`, {
+          method: 'DELETE',
+          headers: sbHeaders(),
+          body: JSON.stringify({ prefixes: paths })
+        }).catch(() => {});
+      }
       const res = await sbFetch(`messages?id=eq.${encodeURIComponent(msgId)}`, { method: 'DELETE' });
       if (res?.__error) showToast(`Delete sync failed (${res.status}: ${res.message})`);
     }
@@ -891,6 +983,20 @@
     function isSuspended(uid) {
       const until = userPrefs.suspensions?.[uid];
       return typeof until === 'number' && until > Date.now();
+    }
+    function enforceSuspensionKick() {
+      if (!state.user) return false;
+      if (isSuspended(state.user.uid)) {
+        const until = new Date(userPrefs.suspensions[state.user.uid]).toLocaleString();
+        leaveVoiceChannel(true);
+        state.user = null;
+        savePersistedState();
+        setAuthMode('login');
+        setAuthError(`Account suspended until ${until}.`);
+        openModal('auth-modal');
+        return true;
+      }
+      return false;
     }
 
     function closePeerConnections() {
@@ -1160,7 +1266,10 @@
       const name = escapeHtml(att.name || 'Attachment');
       const mime = String(att.mime || '').toLowerCase();
       const ext = (att.name || '').split('.').pop().toLowerCase();
-      const rawUrl = (att.url && !att.url.startsWith('blob:')) ? att.url : (att.dataUrl || '');
+      const derivedUrl = att.storagePath
+        ? `${SUPABASE_URL}/storage/v1/object/public/${encodeURIComponent(MEDIA_BUCKET)}/${String(att.storagePath).split('/').map(encodeURIComponent).join('/')}`
+        : '';
+      const rawUrl = (att.url && !att.url.startsWith('blob:')) ? att.url : (derivedUrl || att.dataUrl || '');
       const url = rawUrl ? escapeHtml(rawUrl) : '';
 
       if (mime.startsWith('image/') || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext)) {
@@ -1184,7 +1293,6 @@
       return `<div class="rounded-lg bg-discord-rail border border-discord-border px-3 py-2 text-xs text-discord-muted">${name}</div>`;
     }
 
-    // Fixed inline markdown: uses non-matching placeholder tokens so @@CODE_0@@ never leaks
     function formatInlineMarkdown(raw) {
       const escaped = escapeHtml(String(raw || ''));
       const codeSpans = [];
@@ -1363,7 +1471,10 @@
       }
 
       title.textContent = srv.name;
-      gear.classList.add('hidden');
+      const isOwner = srv.ownerId === state.user?.uid || isVerifiedOwnerSync(state.user);
+      const canLeave = !srv.isDefault && srv.id !== 'srv-1';
+      gear.textContent = isOwner ? 'Settings' : (canLeave ? 'Leave' : '');
+      gear.classList.toggle('hidden', !gear.textContent);
 
       srv.channels.filter(c => c.type === 'text').forEach(ch => {
         const btn = document.createElement('button');
@@ -1658,8 +1769,8 @@
     async function searchKlipyOrFallbackGifs(query) {
       const q = String(query || '').trim();
       const endpoints = [];
-      if (TENOR_API_KEY) endpoints.push(q ? `https://tenor.googleapis.com/v2/search?q=${encodeURIComponent(q)}&key=${encodeURIComponent(TENOR_API_KEY)}&limit=16` : `https://tenor.googleapis.com/v2/featured?key=${encodeURIComponent(TENOR_API_KEY)}&limit=16`);
-      if (GIPHY_API_KEY) endpoints.push(q ? `https://api.giphy.com/v1/gifs/search?api_key=${encodeURIComponent(GIPHY_API_KEY)}&q=${encodeURIComponent(q)}&limit=16&rating=g` : `https://api.giphy.com/v1/gifs/trending?api_key=${encodeURIComponent(GIPHY_API_KEY)}&limit=16&rating=g`);
+      if (TENOR_API_KEY) endpoints.push(q ? `https://tenor.googleapis.com/v2/search?q=${encodeURIComponent(q)}&key=${encodeURIComponent(TENOR_API_KEY)}&limit=50` : `https://tenor.googleapis.com/v2/featured?key=${encodeURIComponent(TENOR_API_KEY)}&limit=50`);
+      if (GIPHY_API_KEY) endpoints.push(q ? `https://api.giphy.com/v1/gifs/search?api_key=${encodeURIComponent(GIPHY_API_KEY)}&q=${encodeURIComponent(q)}&limit=50&rating=g` : `https://api.giphy.com/v1/gifs/trending?api_key=${encodeURIComponent(GIPHY_API_KEY)}&limit=50&rating=g`);
       for (const url of endpoints) {
         try {
           const res = await fetch(url);
@@ -1692,7 +1803,28 @@
       const draw = async () => {
         results.innerHTML = '<div class="col-span-2 text-center text-xs text-discord-muted py-4">Searching...</div>';
         const { items } = await searchKlipyOrFallbackGifs(input.value);
-        results.innerHTML = items.map(g => `<button type="button" data-gif="${escapeHtml(g.url)}" class="rounded overflow-hidden border border-discord-border bg-discord-rail p-1 text-left hover:border-discord-brand"><img src="${escapeHtml(g.url)}" alt="${escapeHtml(g.title)}" loading="lazy" class="w-full h-20 object-cover rounded bg-black/40" /><div class="text-[10px] text-white truncate mt-1">${escapeHtml(g.title)}</div></button>`).join('');
+        if (gifObserver) { gifObserver.disconnect(); gifObserver = null; }
+        results.innerHTML = items.map(g => `
+          <button type="button" data-gif="${escapeHtml(g.url)}" class="rounded overflow-hidden border border-discord-border bg-discord-rail p-1 text-left hover:border-discord-brand">
+            <img data-gif-src="${escapeHtml(g.url)}" alt="${escapeHtml(g.title)}" class="w-full h-20 object-cover rounded bg-black/40" />
+            <div class="text-[10px] text-white truncate mt-1">${escapeHtml(g.title)}</div>
+          </button>`).join('');
+
+        const imgs = Array.from(results.querySelectorAll('img[data-gif-src]'));
+        if ('IntersectionObserver' in window) {
+          gifObserver = new IntersectionObserver(entries => {
+            entries.forEach(entry => {
+              if (!entry.isIntersecting) return;
+              const img = entry.target;
+              if (!img.src && img.dataset.gifSrc) img.src = img.dataset.gifSrc;
+              gifObserver.unobserve(img);
+            });
+          }, { root: popup, rootMargin: '120px' });
+          imgs.forEach(img => gifObserver.observe(img));
+        } else {
+          imgs.forEach(img => { img.src = img.dataset.gifSrc; });
+        }
+
         results.querySelectorAll('[data-gif]').forEach(btn => {
           btn.onclick = () => {
             popup.classList.add('hidden');
@@ -1704,6 +1836,14 @@
       input.oninput = () => { clearTimeout(timer); timer = setTimeout(draw, 220); };
       draw();
       popup.classList.remove('hidden');
+    }
+
+    function isMessageHighlightedForMe(msg) {
+      if (!state.user || msg.authorId === state.user.uid) return false;
+      const repliedToMe = !!(msg.replyTo && msg.replyTo.authorId === state.user.uid);
+      const uname = (state.user.usernameLower || state.user.username || '').toLowerCase();
+      const mentionedMe = !!(uname && new RegExp(`(^|\\s)@${uname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\b|\\s|$)`, 'i').test(msg.text || ''));
+      return repliedToMe || mentionedMe;
     }
 
     function renderMessages() {
@@ -1720,15 +1860,19 @@
         const authorObj = getUserByUid(msg.authorId);
         const status = getEffectiveStatus(authorObj);
         const invite = parseServerInvite(msg.text || '');
+        const highlighted = isMessageHighlightedForMe(msg);
 
         const row = document.createElement('div');
         row.id = `msg-${msg.id}`;
-        row.className = `group relative flex gap-3 px-2 ${userPrefs.compactMode ? 'py-0.5' : 'py-1.5'} rounded hover:bg-discord-hover/60 transition-colors`;
+        row.className = `group relative flex gap-3 px-2 ${userPrefs.compactMode ? 'py-0.5' : 'py-1.5'} rounded transition-colors ${highlighted ? 'bg-amber-400/15 border-l-2 border-amber-400 hover:bg-amber-400/20' : 'hover:bg-discord-hover/60'}`;
 
         const attsHtml = (msg.attachments || []).map(buildAttachmentHtml).join('');
         const avContent = authorObj?.avatarUrl ? `<img src="${escapeHtml(authorObj.avatarUrl)}" alt="" class="w-full h-full object-cover" />` : escapeHtml((msg.author || 'U')[0].toUpperCase());
+        const replyHtml = msg.replyTo
+          ? `<button type="button" data-jump-msg="${escapeHtml(msg.replyTo.id)}" class="mb-1 flex items-center gap-1.5 text-[11px] text-discord-muted hover:text-white truncate max-w-full text-left"><span class="text-indigo-300 font-semibold">↩ ${escapeHtml(msg.replyTo.author || 'User')}:</span><span class="truncate">${escapeHtml(msg.replyTo.text || 'Attachment')}</span></button>`
+          : '';
         const bodyHtml = invite
-          ? `<div class="mt-1 rounded-lg bg-discord-rail border border-discord-border p-2.5 text-xs text-white">Invite: <b>${escapeHtml(invite.name)}</b></div>`
+          ? `<div class="mt-1 rounded-lg bg-discord-rail border border-discord-border p-2.5 text-xs text-white flex items-center justify-between gap-2"><span>Invite: <b>${escapeHtml(invite.name)}</b></span><button type="button" data-join-invite="${escapeHtml(invite.id)}" class="px-2.5 py-1 rounded bg-discord-green text-white font-semibold shrink-0">Join</button></div>`
           : (isGifUrl(msg.text || '')
               ? `<img src="${escapeHtml(msg.text.trim())}" alt="GIF" class="mt-1 max-h-64 rounded-lg border border-discord-border" />`
               : (msg.text ? `<div class="text-sm ${msg.syncFailed ? 'text-red-400' : 'text-discord-text'} break-words mt-0.5">${formatMessageText(msg.text)}</div>` : ''));
@@ -1736,6 +1880,7 @@
         row.innerHTML = `
           <div class="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm shrink-0 cursor-pointer overflow-hidden ${STATUS_RING_CLASSES[status] || STATUS_RING_CLASSES.online}" style="background:${authorObj?.color || msg.color || '#5865f2'}" data-profile-uid="${escapeHtml(msg.authorId)}">${avContent}</div>
           <div class="flex-1 min-w-0">
+            ${replyHtml}
             <div class="flex items-baseline gap-2 min-w-0">
               <button type="button" data-profile-uid="${escapeHtml(msg.authorId)}" class="font-semibold text-sm text-white hover:underline truncate max-w-[180px]">${escapeHtml(authorObj ? getUserLabel(authorObj) : msg.author)}</button>
               ${getCrownHtml(msg.authorId)}
@@ -1753,6 +1898,28 @@
         container.appendChild(row);
       });
 
+      container.querySelectorAll('[data-jump-msg]').forEach(btn => {
+        btn.onclick = () => {
+          const target = document.getElementById(`msg-${btn.dataset.jumpMsg}`);
+          if (!target) return showToast('Original message not in current view.');
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          target.classList.remove('reply-target-highlight');
+          void target.offsetWidth;
+          target.classList.add('reply-target-highlight');
+        };
+      });
+      container.querySelectorAll('[data-join-invite]').forEach(btn => {
+        btn.onclick = () => {
+          const srv = state.servers.find(s => s.id === btn.dataset.joinInvite);
+          if (!srv || !state.user) return showToast('Server not found.');
+          ensureUserInServer(srv, state.user.uid);
+          state.activeServerId = srv.id;
+          state.activeChannelId = (srv.channels.find(c => c.type === 'text') || srv.channels[0])?.id || 'ch-general';
+          savePersistedState();
+          renderAll();
+          showToast(`Joined ${srv.name}`);
+        };
+      });
       container.querySelectorAll('[data-reply]').forEach(btn => btn.onclick = () => startReply(btn.dataset.reply));
       container.querySelectorAll('[data-edit]').forEach(btn => btn.onclick = () => openEditModal(btn.dataset.edit));
       container.querySelectorAll('[data-delete]').forEach(btn => btn.onclick = () => deleteMessage(btn.dataset.delete));
@@ -1820,18 +1987,21 @@
       const nameEl = document.getElementById('current-channel-name');
       const topicEl = document.getElementById('current-topic');
       const callBtn = document.getElementById('header-call-btn');
+      const inviteBtn = document.getElementById('header-invite-btn');
       if (!srv) {
         const partner = getUserByUid(state.activeDmUid);
         prefix.textContent = '@';
         nameEl.textContent = partner ? getUserLabel(partner) : 'Direct Messages';
         topicEl.textContent = partner ? `@${partner.username}` : 'Friends & private conversations';
         callBtn.classList.toggle('hidden', !partner || partner.uid === state.user?.uid);
+        inviteBtn.classList.add('hidden');
       } else {
         const ch = srv.channels.find(c => c.id === state.activeChannelId) || srv.channels[0];
         prefix.textContent = ch?.type === 'voice' ? '🔊' : '#';
         nameEl.textContent = ch?.name || 'general';
         topicEl.textContent = ch?.topic || '';
         callBtn.classList.add('hidden');
+        inviteBtn.classList.toggle('hidden', !state.user || isGuestUser(state.user));
       }
     }
 
@@ -1848,6 +2018,72 @@
         tray.appendChild(chip);
       });
     }
+
+    function openInviteServerModalForUser(targetUid) {
+      const u = getUserByUid(targetUid);
+      if (!u || !state.user) return;
+      const servers = getUserServers();
+      document.getElementById('invite-target-label').textContent = `Invite ${getUserLabel(u)} to one of your servers:`;
+      const host = document.getElementById('invite-server-list');
+      host.innerHTML = servers.map(s => `<button type="button" data-inv-srv="${escapeHtml(s.id)}" class="w-full flex items-center justify-between px-3 py-2 rounded bg-discord-rail hover:bg-discord-hover border border-discord-border text-xs text-white font-semibold"><span>${escapeHtml(s.name)}</span><span class="text-indigo-300">Send Invite</span></button>`).join('');
+      host.querySelectorAll('[data-inv-srv]').forEach(b => {
+        b.onclick = async () => {
+          const srv = state.servers.find(x => x.id === b.dataset.invSrv);
+          if (!srv) return;
+          const scope = `dm:${[state.user.uid, u.uid].sort().join('_')}`;
+          const now = Date.now();
+          const msg = {
+            id: 'm-' + now + '-' + Math.random().toString(36).slice(2, 6),
+            scope, authorId: state.user.uid, author: getUserLabel(state.user), color: state.user.color || '#5865f2',
+            createdAt: now, time: new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            text: `${INVITE_PREFIX}${JSON.stringify({ id: srv.id, name: srv.name })}${INVITE_SUFFIX}`,
+            attachments: [], reactions: {}, edited: false, syncFailed: false
+          };
+          state.messages.push(msg);
+          closeModal('invite-server-modal');
+          state.activeServerId = null;
+          state.activeDmUid = u.uid;
+          savePersistedState();
+          renderAll();
+          await syncMessageToSupabase(msg);
+          showToast(`Invited ${getUserLabel(u)} to ${srv.name}.`);
+        };
+      });
+      openModal('invite-server-modal');
+    }
+
+    document.getElementById('header-invite-btn').onclick = () => {
+      const srv = getActiveServer();
+      if (!srv || !state.user) return;
+      const peers = state.users.filter(u => u.uid !== state.user.uid && !isBlocked(u.uid));
+      if (!peers.length) return showToast('No other users to invite.');
+      document.getElementById('invite-target-label').textContent = `Invite someone to ${srv.name}:`;
+      const host = document.getElementById('invite-server-list');
+      host.innerHTML = peers.map(u => `<button type="button" data-inv-u="${escapeHtml(u.uid)}" class="w-full flex items-center justify-between px-3 py-2 rounded bg-discord-rail hover:bg-discord-hover border border-discord-border text-xs text-white font-semibold"><span>${escapeHtml(getUserLabel(u))} <span class="text-discord-muted">@${escapeHtml(u.username)}</span></span><span class="text-indigo-300">Invite</span></button>`).join('');
+      host.querySelectorAll('[data-inv-u]').forEach(b => {
+        b.onclick = async () => {
+          const targetUid = b.dataset.invU;
+          const scope = `dm:${[state.user.uid, targetUid].sort().join('_')}`;
+          const now = Date.now();
+          const msg = {
+            id: 'm-' + now + '-' + Math.random().toString(36).slice(2, 6),
+            scope, authorId: state.user.uid, author: getUserLabel(state.user), color: state.user.color || '#5865f2',
+            createdAt: now, time: new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            text: `${INVITE_PREFIX}${JSON.stringify({ id: srv.id, name: srv.name })}${INVITE_SUFFIX}`,
+            attachments: [], reactions: {}, edited: false, syncFailed: false
+          };
+          state.messages.push(msg);
+          closeModal('invite-server-modal');
+          state.activeServerId = null;
+          state.activeDmUid = targetUid;
+          savePersistedState();
+          renderAll();
+          await syncMessageToSupabase(msg);
+          showToast(`Invite sent to ${getUserLabel(getUserByUid(targetUid))}.`);
+        };
+      });
+      openModal('invite-server-modal');
+    };
 
     function openProfileModal(uid) {
       const u = getUserByUid(uid);
@@ -1882,6 +2118,14 @@
           addBtn.textContent = 'Add Friend';
           addBtn.onclick = () => { sendFriendRequest(u.uid); closeModal('profile-modal'); };
           actions.appendChild(addBtn);
+        }
+
+        if (getUserServers().length && !isGuestUser()) {
+          const invBtn = document.createElement('button');
+          invBtn.className = 'px-3 py-1.5 rounded bg-discord-sidebar text-indigo-300 text-xs font-semibold';
+          invBtn.textContent = 'Invite to Server';
+          invBtn.onclick = () => { closeModal('profile-modal'); openInviteServerModalForUser(u.uid); };
+          actions.appendChild(invBtn);
         }
       }
       openModal('profile-modal');
@@ -1972,7 +2216,7 @@
             reader.readAsDataURL(file);
           });
         }
-        out.push({ name: file.name, mime: file.type, url: dataUrl || url, dataUrl, textContent, uploadedAt: now });
+        out.push({ name: file.name, mime: file.type, blob: file, url: dataUrl || url, dataUrl, textContent, uploadedAt: now });
       }
       return out;
     }
@@ -2025,7 +2269,10 @@
           const remoteAtts = Array.isArray(r.attachments) ? r.attachments : [];
           const mergedAtts = remoteAtts.length ? remoteAtts.map((a, idx) => {
             const localAtt = existing?.attachments?.[idx];
-            const cleanUrl = (a?.url && !String(a.url).startsWith('blob:')) ? a.url : (a?.dataUrl || localAtt?.dataUrl || null);
+            const derivedUrl = a?.storagePath
+              ? `${SUPABASE_URL}/storage/v1/object/public/${encodeURIComponent(MEDIA_BUCKET)}/${String(a.storagePath).split('/').map(encodeURIComponent).join('/')}`
+              : '';
+            const cleanUrl = (a?.url && !String(a.url).startsWith('blob:')) ? a.url : (derivedUrl || a?.dataUrl || localAtt?.dataUrl || null);
             return { ...a, url: cleanUrl, dataUrl: a?.dataUrl || localAtt?.dataUrl || null };
           }) : (existing?.attachments || []);
           byId.set(r.id, {
@@ -2250,6 +2497,7 @@
       if (!uid) return;
       userPrefs.suspensions[uid] = Date.now() + hrs * 3600 * 1000;
       savePrefs();
+      if (state.user?.uid === uid) enforceSuspensionKick();
       showToast(`Suspended user for ${hrs}h.`);
     };
     document.getElementById('dev-delete-user-btn').onclick = async () => {
@@ -2283,6 +2531,38 @@
       savePersistedState(); renderMessages();
       await syncMessageToSupabase(msg);
       showToast('Announcement sent to #general.');
+    };
+    document.getElementById('dev-purge-attachments-btn').onclick = async () => {
+      const cutoff = Date.now() - 90 * 24 * 3600 * 1000;
+      const pathsToRemove = [];
+      let clearedCount = 0;
+      for (const msg of state.messages) {
+        const atts = Array.isArray(msg.attachments) ? msg.attachments : [];
+        const kept = [];
+        for (const att of atts) {
+          const uploadedAt = att?.uploadedAt || msg.createdAt || Date.now();
+          if (uploadedAt < cutoff) {
+            if (att?.storagePath) pathsToRemove.push(att.storagePath);
+            clearedCount++;
+          } else {
+            kept.push(att);
+          }
+        }
+        if (kept.length !== atts.length) {
+          msg.attachments = kept;
+          await syncMessageToSupabase(msg);
+        }
+      }
+      if (pathsToRemove.length) {
+        await fetch(`${SUPABASE_URL}/storage/v1/object/${encodeURIComponent(MEDIA_BUCKET)}`, {
+          method: 'DELETE',
+          headers: sbHeaders(),
+          body: JSON.stringify({ prefixes: pathsToRemove })
+        }).catch(() => {});
+      }
+      savePersistedState();
+      renderMessages();
+      showToast(`Purged ${clearedCount} attachment(s) older than 90 days.`);
     };
     document.getElementById('dev-broadcast-alert-btn').onclick = async () => {
       const id = 'alert-' + Date.now();
@@ -2340,7 +2620,10 @@
       if (!matches.length) return popup.classList.add('hidden');
       popup.innerHTML = matches.map(u => {
         const label = getUserLabel(u);
-        return `<button type="button" data-mention="${escapeHtml(u.username)}" class="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-left text-xs hover:bg-discord-hover text-white"><span class="w-5 h-5 rounded-full flex items-center justify-center font-bold shrink-0" style="background:${u.color}">${escapeHtml(label[0].toUpperCase())}</span><span class="truncate">${escapeHtml(label)} <span class="text-discord-muted">@${escapeHtml(u.username)}</span></span></button>`;
+        const av = u.avatarUrl
+          ? `<img src="${escapeHtml(u.avatarUrl)}" alt="" class="w-5 h-5 rounded-full object-cover shrink-0" />`
+          : `<span class="w-5 h-5 rounded-full flex items-center justify-center font-bold shrink-0" style="background:${u.color}">${escapeHtml(label[0].toUpperCase())}</span>`;
+        return `<button type="button" data-mention="${escapeHtml(u.username)}" class="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-left text-xs hover:bg-discord-hover text-white">${av}<span class="truncate">${escapeHtml(label)} <span class="text-discord-muted">@${escapeHtml(u.username)}</span></span></button>`;
       }).join('');
       popup.querySelectorAll('[data-mention]').forEach(btn => {
         btn.onclick = () => {
@@ -2394,6 +2677,44 @@
     };
     document.getElementById('logout-btn').onclick = () => { leaveVoiceChannel(true); state.user = null; savePersistedState(); openModal('auth-modal'); };
     document.getElementById('home-btn').onclick = () => { state.activeServerId = null; savePersistedState(); renderAll(); };
+    document.getElementById('sidebar-header').onclick = () => {
+      const srv = getActiveServer();
+      if (!srv || !state.user) return;
+      const isOwner = srv.ownerId === state.user.uid || isVerifiedOwnerSync(state.user);
+      const canLeave = !srv.isDefault && srv.id !== 'srv-1';
+      if (!isOwner && !canLeave) return;
+      document.getElementById('edit-server-name').value = srv.name || '';
+      document.getElementById('edit-server-icon').value = srv.iconUrl || '';
+      document.getElementById('edit-server-name').disabled = !isOwner;
+      document.getElementById('edit-server-icon').disabled = !isOwner;
+      document.getElementById('server-owner-save-row').classList.toggle('hidden', !isOwner);
+      document.getElementById('leave-server-row').classList.toggle('hidden', !canLeave);
+      openModal('server-settings-modal');
+    };
+    document.getElementById('server-settings-form').onsubmit = e => {
+      e.preventDefault();
+      const srv = getActiveServer();
+      if (!srv || !state.user) return;
+      if (srv.ownerId !== state.user.uid && !isVerifiedOwnerSync(state.user)) return showToast('Only the server owner can edit settings.');
+      srv.name = (document.getElementById('edit-server-name').value || '').trim() || srv.name;
+      srv.iconUrl = (document.getElementById('edit-server-icon').value || '').trim() || null;
+      closeModal('server-settings-modal');
+      savePersistedState();
+      renderAll();
+      showToast('Server settings updated.');
+    };
+    document.getElementById('leave-server-btn').onclick = () => {
+      const srv = getActiveServer();
+      if (!srv || !state.user || srv.isDefault || srv.id === 'srv-1') return;
+      openConfirmModal('Leave Server', `Leave "${srv.name}"?`, 'Leave', () => {
+        srv.memberIds = (srv.memberIds || []).filter(id => id !== state.user.uid);
+        state.activeServerId = null;
+        closeModal('server-settings-modal');
+        savePersistedState();
+        renderAll();
+        showToast(`Left ${srv.name}.`);
+      });
+    };
     document.getElementById('add-server-btn').onclick = () => { if (!isGuestUser()) openModal('server-modal'); };
     document.getElementById('create-server-form').onsubmit = e => {
       e.preventDefault();
@@ -2423,7 +2744,7 @@
     document.getElementById('close-members-btn').onclick = () => setMobileMembersDrawer(false);
     document.getElementById('drawer-backdrop').onclick = () => { setMobileChannelsDrawer(false); setMobileMembersDrawer(false); };
     document.querySelectorAll('[data-close-modal]').forEach(btn => btn.onclick = () => closeModal(btn.dataset.closeModal));
-    ['profile-modal', 'self-profile-modal', 'user-settings-modal', 'invite-server-modal', 'edit-modal', 'server-modal', 'dev-menu-modal', 'storage-alert-modal'].forEach(id => {
+    ['profile-modal', 'self-profile-modal', 'user-settings-modal', 'invite-server-modal', 'server-settings-modal', 'edit-modal', 'server-modal', 'dev-menu-modal', 'storage-alert-modal'].forEach(id => {
       const modal = document.getElementById(id);
       if (modal) modal.addEventListener('click', e => { if (e.target === modal) closeModal(id); });
     });
@@ -2432,6 +2753,7 @@
       loadPrefs();
       applyThemeOverrides();
       loadPersistedState();
+      enforceSuspensionKick();
       const picker = document.getElementById('color-picker');
       AVATAR_COLORS.forEach(hex => {
         const b = document.createElement('button'); b.type = 'button';
@@ -2441,13 +2763,15 @@
       });
       setAuthMode(state.authMode || 'register');
       await pullFromSupabase().catch(() => {});
-      if (state.user) closeModal('auth-modal');
+      if (state.user && !enforceSuspensionKick()) closeModal('auth-modal');
       renderAll();
       restorePersistentMedia();
 
       setInterval(async () => {
         try {
+          if (enforceSuspensionKick()) return;
           await pullFromSupabase();
+          if (enforceSuspensionKick()) return;
           await syncWebRtcMesh();
           renderSelfFooter(); renderMembers(); renderMessages(); renderSidebar(); renderVoiceStageTab();
         } catch (_) {}
